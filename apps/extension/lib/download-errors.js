@@ -11,13 +11,16 @@
 	function describeInterrupt(reason) {
 		const r = String(reason || "");
 		if (r === "USER_CANCELED") return result("cancelled", "Saving was cancelled.");
-		if (r === "SERVER_FORBIDDEN" || r === "SERVER_UNAUTHORIZED") return result("link", `DeviantArt refused the file, probably because its link expired. ${RESCAN}`);
+		if (r === "SERVER_FORBIDDEN" || r === "SERVER_UNAUTHORIZED")
+			return result("link", `DeviantArt refused the file, probably because its link expired. ${RESCAN}`);
 		if (r === "SERVER_BAD_CONTENT") return result("link", `The file is no longer at that address. ${RESCAN}`);
 		if (r.startsWith("SERVER_")) return result("link", `The image server returned an error (${r}). ${RESCAN}`);
 		if (r.startsWith("NETWORK_")) return result("network", "The connection dropped while downloading. Check your connection and try again.");
 		if (r === "FILE_NO_SPACE") return result("disk", "There is not enough free space on the disk.");
-		if (r === "FILE_ACCESS_DENIED") return result("disk", "Chrome is not allowed to write to the Downloads folder. Check the folder in Chrome's download settings.");
-		if (r === "FILE_NAME_TOO_LONG") return result("disk", "The file name or folder path is too long. Shorten the file name template in Settings.");
+		if (r === "FILE_ACCESS_DENIED")
+			return result("disk", "Chrome is not allowed to write to the Downloads folder. Check the folder in Chrome's download settings.");
+		if (r === "FILE_NAME_TOO_LONG")
+			return result("disk", "The file name or folder path is too long. Shorten the file name template in Settings.");
 		if (r === "FILE_BLOCKED" || r === "FILE_SECURITY_CHECK_FAILED" || r === "FILE_VIRUS_INFECTED")
 			return result("disk", "Chrome or your antivirus blocked the file. See chrome://downloads for details.");
 		if (r === "USER_SHUTDOWN" || r === "CRASH") return result("other", "The download stopped because Chrome closed.");
@@ -26,7 +29,8 @@
 	}
 
 	function describeHttp(status) {
-		if (status === 401 || status === 403) return result("link", `DeviantArt refused the file (HTTP ${status}), probably because its link expired. ${RESCAN}`);
+		if (status === 401 || status === 403)
+			return result("link", `DeviantArt refused the file (HTTP ${status}), probably because its link expired. ${RESCAN}`);
 		if (status === 404 || status === 410) return result("link", `The file is no longer at that address (HTTP ${status}). ${RESCAN}`);
 		if (status === 429) return result("network", "DeviantArt is limiting requests (HTTP 429). Wait a minute and try again.");
 		return result("other", `The image server returned HTTP ${status}.`);

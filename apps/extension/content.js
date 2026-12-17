@@ -996,6 +996,28 @@
 		}
 	}
 
+	// Image and download links carry access tokens that expire, and the open document keeps the ones it was loaded with.
+	// A new copy of the page has current tokens for the same files; the panel matches them by address without the query.
+	async function freshLinks() {
+		const ctrl = new AbortController();
+		const timer = setTimeout(() => ctrl.abort(), 10000);
+		let html;
+		try {
+			const res = await fetch(location.href, { credentials: "include", cache: "no-store", signal: ctrl.signal });
+			if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+			html = normalizeScripts((await res.text()).replace(/&amp;/g, "&"));
+		} finally {
+			clearTimeout(timer);
+		}
+		const re = /https:\/\/(?:images-wixmp-[a-z0-9]+\.wixmp\.com\/[fu]\/|www\.deviantart\.com\/download\/)[^"'\s\\<>]+/gi;
+		const urls = new Set();
+		for (const m of html.matchAll(re)) {
+			urls.add(m[0]);
+			if (urls.size >= 5000) break;
+		}
+		return { ok: true, url: location.href, urls: [...urls] };
+	}
+
 	async function profileScan(opts) {
 		if (profileScanBusy) return { ok: false, error: "A profile scan is already running." };
 		profileScanBusy = true;
@@ -1133,6 +1155,12 @@
 			showExploreImages = !!msg.showExploreImages;
 			allowAnyPage = !!msg.allowAnyPage;
 			deepScan()
+				.then((r) => sendResponse(r))
+				.catch((e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+			return true;
+		}
+		if (msg.type === "DA_FRESH_LINKS") {
+			freshLinks()
 				.then((r) => sendResponse(r))
 				.catch((e) => sendResponse({ ok: false, error: String(e?.message || e) }));
 			return true;

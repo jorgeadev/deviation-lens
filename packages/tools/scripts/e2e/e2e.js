@@ -327,6 +327,8 @@ const jobFinished = (popup, jobId) =>
 			(await downloads(popup)).some((d) => !known.has(d.id) && d.state === "interrupted"),
 			"the retried download was interrupted",
 		);
+		// A missing file is a link problem, so the panel first looks for a fresh link; there is none for this one.
+		await waitFor(async () => /Download failed\./.test(await text(popup, "#notice")), 15000, "failure notice");
 		assert.match(await text(popup, "#notice"), /Download failed\. The file is no longer at that address/, "the failure is explained");
 		assert.equal(await text(popup, "#notice .noticeAction"), "Rescan", "an expired or missing link offers Rescan");
 		for (const d of await downloads(popup)) known.add(d.id);
@@ -338,6 +340,101 @@ const jobFinished = (popup, jobId) =>
 		assert.equal(await text(popup, "#notice .noticeAction"), "Rescan", "an empty download offers Rescan");
 		await popup.evaluate(() => showNotice(""));
 		log("PASS empty download explains itself");
+
+		// ---- Expired links: renewed before downloading from an old scan, and retried once after a refusal.
+		const tokenUrl = await popup.evaluate(() =>
+			Array.from(document.querySelectorAll(".row"))
+				.map((r) => r.dataset.url)
+				.find((u) => /[?&]token=/.test(u)),
+		);
+		if (!tokenUrl) {
+			log("SKIP expired links: no row on this page has a token");
+		} else {
+			const expiredUrl = tokenUrl.replace(/([?&]token=)[^&]+/, "$1expired");
+			const expiredItem = [{ url: expiredUrl, filename: "expired.png", folder: "DeviantArt", meta: {} }];
+			const newDownloads = async () => (await downloads(popup)).filter((d) => !known.has(d.id));
+			// The image host has to refuse the bad token, or there is nothing to recover from.
+			const refused = await sendMessage(popup, { type: "DA_PROBE", url: expiredUrl });
+			if (refused.ok) {
+				log("SKIP expired links: the image host accepted a bad token", refused.status);
+			} else {
+				await popup.evaluate((items) => startBatch(items, "Expired", { separateFiles: true }), expiredItem);
+				await waitFor(async () => /^done: 1\/1$/.test(await text(popup, "#progress")), 30000, "retry with a fresh link");
+				const settled = await waitFor(
+					async () => {
+						const list = await newDownloads();
+						return list.some((d) => d.state === "complete") && list.every((d) => d.state !== "in_progress") ? list : null;
+					},
+					30000,
+					"expired downloads to settle",
+				);
+				assert.ok(
+					settled.some((d) => d.state === "interrupted"),
+					"the expired link failed first",
+				);
+				assert.ok(isImage(fs.readFileSync(settled.find((d) => d.state === "complete").filename)), "the retry saved the image");
+				for (const d of settled) known.add(d.id);
+				log("PASS expired link retried with a fresh one");
+
+				await popup.evaluate(() => {
+					state.scannedAt = 0;
+				});
+				await popup.evaluate((items) => startBatch(items, "Old scan", { separateFiles: true }), expiredItem);
+				const fromOldScan = await waitFor(
+					async () => {
+						const list = await newDownloads();
+						return list.length && list.every((d) => d.state !== "in_progress") ? list : null;
+					},
+					30000,
+					"download from an old scan",
+				);
+				assert.deepEqual(
+					fromOldScan.map((d) => d.state),
+					["complete"],
+					"links from an old scan are renewed before downloading",
+				);
+				for (const d of fromOldScan) known.add(d.id);
+				log("PASS links from an old scan are renewed first");
+			}
+		}
+
+		// ---- Batches are kept in session storage, so a worker that stopped mid-batch finishes it when it starts again.
+		// Puppeteer cannot stop an extension worker reliably, so the test leaves the record a stopped worker leaves behind
+		// (one item being started, the rest queued) and runs the startup step.
+		const workerTarget = await browser.waitForTarget((t) => t.type() === "service_worker" && t.url().startsWith(`chrome-extension://${extId}/`), {
+			timeout: 15000,
+		});
+		const restartItems = smallUrls.slice(0, 3).map((url, i) => ({ url, filename: `restart${i}.png`, folder: "DeviantArt", meta: {} }));
+		const restartedId = await (await workerTarget.worker()).evaluate(async (items) => {
+			const st = await newBatch(items.slice(1));
+			await updateBatch(st.id, (s) => {
+				s.total = items.length;
+				s.currentItem = items[0];
+				s.current = items[0].filename;
+			});
+			await resumeBatches();
+			return st.id;
+		}, restartItems);
+		assert.equal((await sendMessage(popup, { type: "DA_ACTIVE_BATCH" })).batchId, restartedId, "the resumed batch is reported as active");
+		await popup.evaluate((id) => {
+			state.batchId = id;
+			state.batchOptions = null;
+			pollBatch();
+		}, restartedId);
+		await waitFor(async () => /^done: 3\/3 · 1 failed$/.test(await text(popup, "#progress")), 30000, "resumed batch to finish");
+		assert.match(await text(popup, "#notice"), /restarted while starting this download/, "the interrupted item is reported");
+		assert.equal(await text(popup, "#notice .noticeAction"), "Retry failed", "the interrupted item can be retried");
+		const resumedFiles = await waitFor(
+			async () => {
+				const list = (await downloads(popup)).filter((d) => !known.has(d.id));
+				return list.length === 2 && list.every((d) => d.state === "complete") ? list : null;
+			},
+			30000,
+			"resumed downloads",
+		);
+		for (const d of resumedFiles) known.add(d.id);
+		await popup.evaluate(() => showNotice(""));
+		log("PASS a batch left by a stopped worker is finished on restart");
 
 		await popup.evaluate(
 			(good) =>

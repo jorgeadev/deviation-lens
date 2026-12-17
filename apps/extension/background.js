@@ -1,8 +1,5 @@
 importScripts("lib/naming.js", "lib/folder.js", "lib/history.js", "lib/download-errors.js");
 
-const batches = new Map();
-let batchSeq = 0;
-
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -211,49 +208,128 @@ function serializeSizeLookup(lookup) {
 	return result;
 }
 
-function newBatch(total) {
-	const id = `b${++batchSeq}`;
-	const st = { id, total, done: 0, failed: 0, cancelled: 0, pending: 0, current: null, started: false, finished: false, errors: [] };
-	batches.set(id, st);
+// Batches of separate files live in session storage, so a worker restart does not lose them: the worker resumes the
+// remaining items when it starts again, and the panel keeps polling the same batch.
+const BATCH_PREFIX = "batch:";
+const BATCH_KEEP_MS = 300000;
+const runningBatches = new Set();
+let batchWrites = Promise.resolve();
+
+// The download loop, download events and the panel's polls all change the same record, so changes run one at a time.
+function updateBatch(id, change) {
+	const run = async () => {
+		const key = BATCH_PREFIX + id;
+		const st = (await chrome.storage.session.get(key))[key];
+		if (!st) return null;
+		change(st);
+		await chrome.storage.session.set({ [key]: st });
+		return st;
+	};
+	const result = batchWrites.then(run, run);
+	batchWrites = result.catch(() => {});
+	return result;
+}
+
+async function readBatches() {
+	const all = await chrome.storage.session.get(null);
+	return Object.entries(all)
+		.filter(([key]) => key.startsWith(BATCH_PREFIX))
+		.map(([, st]) => st);
+}
+
+// What the panel sees: the queue of items is left out, only its length is needed.
+function batchStatus(st) {
+	if (!st) return null;
+	const { queue, ...rest } = st;
+	return { ...rest, queued: queue.length };
+}
+
+async function newBatch(items) {
+	const stale = (await readBatches()).filter((st) => st.finished && Date.now() - st.finishedAt > BATCH_KEEP_MS);
+	if (stale.length) await chrome.storage.session.remove(stale.map((st) => BATCH_PREFIX + st.id));
+	const id = `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+	const st = { id, total: items.length, done: 0, failed: 0, cancelled: 0, pending: 0, current: null, currentItem: null };
+	Object.assign(st, { queue: items, finished: false, finishedAt: 0, createdAt: Date.now(), errors: [] });
+	await chrome.storage.session.set({ [BATCH_PREFIX + id]: st });
 	return st;
 }
 
 function maybeFinishBatch(st) {
-	if (st.finished || !st.started || st.pending > 0) return;
+	if (st.finished || st.queue.length || st.currentItem || st.pending > 0) return;
 	st.current = null;
 	st.finished = true;
 	st.finishedAt = Date.now();
-	setTimeout(() => batches.delete(st.id), 300000);
 }
 
-// Records how one item ended. A pending browser download calls this again from downloads.onChanged.
-function settleBatchItem(batchId, item, res) {
-	const st = batches.get(batchId);
-	if (!st) return;
-	if (res.pending) {
-		st.pending++;
-		return;
-	}
-	if (res.settlesPending) st.pending--;
+function recordResult(st, item, res) {
 	if (res.ok) st.done++;
 	else if (res.kind === "cancelled") st.cancelled++;
 	else {
 		st.failed++;
 		st.errors.push({ filename: item?.filename || item?.url || "", error: res.error, kind: res.kind || "other", item });
 	}
-	maybeFinishBatch(st);
 }
 
-async function runBatch(st, items) {
-	for (const item of items) {
-		st.current = item.filename || item.url;
-		const res = await startDownload(item, st.id);
-		settleBatchItem(st.id, item, res);
-		await sleep(350);
-	}
-	st.started = true;
-	maybeFinishBatch(st);
+// Records how one item ended. A pending browser download is settled again from downloads.onChanged.
+function settleBatchItem(batchId, item, res) {
+	if (!batchId) return Promise.resolve(null);
+	return updateBatch(batchId, (st) => {
+		if (res.fromLoop) {
+			st.current = null;
+			st.currentItem = null;
+		}
+		if (res.pending) st.pending++;
+		else {
+			if (res.settlesPending) st.pending--;
+			recordResult(st, item, res);
+		}
+		maybeFinishBatch(st);
+	});
 }
+
+async function runBatch(id) {
+	if (runningBatches.has(id)) return;
+	runningBatches.add(id);
+	try {
+		for (;;) {
+			let item = null;
+			const st = await updateBatch(id, (s) => {
+				item = s.queue.shift() || null;
+				s.current = item ? item.filename || item.url : null;
+				s.currentItem = item;
+				maybeFinishBatch(s);
+			});
+			if (!st || !item) break;
+			const res = await startDownload(item, id);
+			await settleBatchItem(id, item, { ...res, fromLoop: true });
+			await sleep(350);
+		}
+	} finally {
+		runningBatches.delete(id);
+	}
+}
+
+// Runs when the worker starts. An item that was being started when the worker stopped is reported as failed,
+// since it is unknown whether Chrome received it; the rest of the queue continues.
+async function resumeBatches() {
+	for (const st of await readBatches()) {
+		if (st.finished) {
+			if (Date.now() - st.finishedAt > BATCH_KEEP_MS) await chrome.storage.session.remove(BATCH_PREFIX + st.id);
+			continue;
+		}
+		await updateBatch(st.id, (s) => {
+			if (s.currentItem) {
+				recordResult(s, s.currentItem, { ok: false, kind: "other", error: "The extension restarted while starting this download." });
+				s.current = null;
+				s.currentItem = null;
+			}
+			maybeFinishBatch(s);
+		});
+		runBatch(st.id);
+	}
+}
+
+resumeBatches().catch(() => {});
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 	if (!msg || typeof msg !== "object") return;
@@ -270,10 +346,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		return true;
 	}
 	if (msg.type === "DA_DOWNLOAD_BATCH") {
-		const st = newBatch(msg.items.length);
-		runBatch(st, msg.items);
-		sendResponse({ batchId: st.id });
-		return false;
+		newBatch(msg.items || [])
+			.then((st) => {
+				runBatch(st.id);
+				sendResponse({ batchId: st.id });
+			})
+			.catch((e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+		return true;
 	}
 	if (msg.type === "DA_DOWNLOAD_ZIP") {
 		startZipJob(msg)
@@ -290,8 +369,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		return false;
 	}
 	if (msg.type === "DA_BATCH_STATUS") {
-		sendResponse(batches.get(msg.batchId) || null);
-		return false;
+		chrome.storage.session
+			.get(BATCH_PREFIX + msg.batchId)
+			.then((stored) => sendResponse(batchStatus(stored[BATCH_PREFIX + msg.batchId])))
+			.catch(() => sendResponse(null));
+		return true;
+	}
+	if (msg.type === "DA_ACTIVE_BATCH") {
+		readBatches()
+			.then((list) => {
+				const active = list.filter((st) => !st.finished).sort((a, b) => b.createdAt - a.createdAt)[0];
+				sendResponse({ batchId: active?.id || null });
+			})
+			.catch(() => sendResponse({ batchId: null }));
+		return true;
 	}
 	if (msg.type === "DA_OPEN_SAVER") {
 		chrome.tabs.create({ url: chrome.runtime.getURL("saver.html") });

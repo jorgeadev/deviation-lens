@@ -11,6 +11,8 @@ const state = {
 	selected: new Set(),
 	probe: null,
 	batchId: null,
+	batchOptions: null,
+	scannedAt: 0,
 	pollTimer: null,
 	jobId: null,
 	jobTimer: null,
@@ -787,6 +789,12 @@ async function startBatch(items, label, options) {
 		return;
 	}
 	if (!(await ensureSaveLocation())) return;
+	if (!options?.fresh && Date.now() - state.scannedAt > LINK_MAX_AGE_MS) {
+		setProgress("Getting fresh links…");
+		const fresh = await freshLinkMap();
+		setProgress("");
+		if (fresh) items = items.map((item) => ({ ...item, url: fresh(item.url) }));
+	}
 	if (!options?.separateFiles && state.prefs.zipDownloads && items.length > 1) {
 		startZip(items);
 		return;
@@ -797,8 +805,57 @@ async function startBatch(items, label, options) {
 		return;
 	}
 	state.batchId = res.batchId;
+	state.batchOptions = options || null;
 	setProgress(`${label}: 0/${items.length}`);
 	pollBatch();
+}
+
+// Image and download links carry access tokens that expire after a while, and the side panel can stay open for hours.
+const LINK_MAX_AGE_MS = 10 * 60 * 1000;
+const fileKeyOf = (url) => (/^https:\/\/[^/]+\/[fu]\/[^/]+\/[^/?#]+/i.exec(url) || [])[0] || "";
+
+// Asks the page for current links and returns a function that swaps an old link for its fresh copy, or null when the
+// tab has moved to another page. An address the page does not list, such as an upgraded size, takes the fresh token of
+// the same file. Also updates the panel's own list, so later actions use the fresh links too.
+async function freshLinkMap() {
+	if (typeof state.tabId !== "number") return null;
+	const tab = await chrome.tabs.get(state.tabId).catch(() => null);
+	if (!tab || tab.url !== state.pageUrl) return null;
+	const res = await sendTo(state.tabId, { type: "DA_FRESH_LINKS" });
+	if (!res?.ok || !Array.isArray(res.urls)) return null;
+	const exact = new Map();
+	const tokenOfFile = new Map();
+	for (const url of res.urls) {
+		exact.set(naming.withoutQuery(url), url);
+		const file = fileKeyOf(url);
+		const query = url.indexOf("?");
+		if (file && query > 0 && !tokenOfFile.has(file)) tokenOfFile.set(file, url.slice(query));
+	}
+	const fresh = (url) => {
+		const hit = exact.get(naming.withoutQuery(url));
+		if (hit) return hit;
+		const query = tokenOfFile.get(fileKeyOf(url));
+		return query && url.includes("?") ? naming.withoutQuery(url) + query : url;
+	};
+	state.scannedAt = Date.now();
+	applyFreshLinks(fresh);
+	return fresh;
+}
+
+function applyFreshLinks(fresh) {
+	if (!state.data) return;
+	let changed = false;
+	for (const { img } of allImages()) {
+		const url = fresh(img.url);
+		if (url === img.url) continue;
+		if (state.selected.delete(img.url)) state.selected.add(url);
+		img.url = url;
+		changed = true;
+	}
+	for (const holder of [state.data.page, ...state.data.assets]) {
+		if (holder?.downloadUrl) holder.downloadUrl = fresh(holder.downloadUrl);
+	}
+	if (changed) renderList();
 }
 
 async function startZip(items) {
@@ -874,6 +931,15 @@ function finishJob(st) {
 	if (st.failed) showNotice(`${st.failed} image(s) could not be added to the ZIP: ${st.firstError}`, "warn", retry);
 }
 
+// Reopening the panel during a download of separate files picks its progress back up.
+async function resumeActiveBatch() {
+	const active = await sendBg({ type: "DA_ACTIVE_BATCH" });
+	if (!active?.batchId || state.batchId) return;
+	state.batchId = active.batchId;
+	state.batchOptions = null;
+	pollBatch();
+}
+
 async function resumeActiveJob() {
 	const active = await sendBg({ type: "OS_ACTIVE" });
 	if (active?.jobId && !state.jobId) attachJob(active.jobId);
@@ -907,18 +973,29 @@ function batchProgressText(st) {
 	return `downloading: ${settled}/${st.total}${failed}${cancelled}${detail}`;
 }
 
-// Offers the fix that matches the failure: fresh links, another save location, or simply trying again.
-function finishBatch(st) {
+// Expired links are fixed once without asking. Otherwise the notice offers the fix that matches the failure:
+// fresh links, another save location, or simply trying again.
+async function finishBatch(st) {
 	if (!st.failed) return;
 	const errors = st.errors || [];
+	const failedItems = errors.map((e) => e.item).filter(Boolean);
+	if (!state.batchOptions?.fresh && errors.some((e) => e.kind === "link")) {
+		showNotice("Some links had expired. Getting fresh links and trying again…");
+		const fresh = await freshLinkMap();
+		const retry = fresh ? failedItems.map((item) => ({ ...item, url: fresh(item.url) })) : [];
+		if (retry.some((item, i) => item.url !== failedItems[i].url)) {
+			showNotice("");
+			startBatch(retry, "Retrying with fresh links", { separateFiles: true, fresh: true });
+			return;
+		}
+	}
 	const first = errors[0]?.error || "Unknown error.";
 	const text = st.failed === st.total ? `Download failed. ${first}` : `${st.failed} of ${st.total} image(s) failed. ${first}`;
 	let action = null;
 	if (errors.some((e) => e.kind === "link")) action = rescanAction;
 	else if (errors.some((e) => e.kind === "folder")) action = changeLocationAction;
-	else {
-		const items = errors.map((e) => e.item).filter(Boolean);
-		if (items.length) action = { label: "Retry failed", run: () => startBatch(items, "Retry failed", { separateFiles: true }) };
+	else if (failedItems.length) {
+		action = { label: "Retry failed", run: () => startBatch(failedItems, "Retry failed", { separateFiles: true }) };
 	}
 	showNotice(text, "err", action);
 }
@@ -1014,6 +1091,7 @@ async function scan(deep, userInitiated) {
 			return;
 		}
 		state.data = res;
+		state.scannedAt = Date.now();
 		state.sizes = {};
 		state.probe = null;
 		state.renderLimit = 40;
@@ -1321,6 +1399,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 	state.windowId = currentWindow.id;
 	await applyPrefs();
 	resumeActiveJob();
+	resumeActiveBatch();
 	const tab = await getTargetTab();
 	if (!tab) {
 		$("#pageMeta").textContent = "No active page found";
