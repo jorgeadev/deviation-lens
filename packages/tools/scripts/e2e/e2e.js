@@ -321,16 +321,23 @@ const jobFinished = (popup, jobId) =>
 		await waitFor(() => popup.evaluate(() => !!document.querySelector("#notice .noticeAction")), 15000, "retry button");
 		assert.match(await text(popup, "#notice"), /1 image\(s\) could not be added/, "panel reports the failure");
 		await click(popup, "#notice .noticeAction");
-		// The browser accepts the separate download and reports the 404 on the download itself, so the item ends up interrupted.
-		await waitFor(async () => /done: 1\/1/.test(await text(popup, "#progress")), 30000, "retry as a separate file");
-		await waitFor(
-			async () => (await downloads(popup)).some((d) => !known.has(d.id) && d.state === "interrupted"),
-			30000,
-			"retried download to settle",
+		// The browser accepts the separate download and reports the 404 on the download itself. That must count as a failure.
+		await waitFor(async () => /done: 1\/1 · 1 failed/.test(await text(popup, "#progress")), 30000, "retry reported as failed");
+		assert.ok(
+			(await downloads(popup)).some((d) => !known.has(d.id) && d.state === "interrupted"),
+			"the retried download was interrupted",
 		);
-		assert.equal(await popup.evaluate(() => document.querySelector("#notice").classList.contains("hidden")), true, "retry clears the notice");
+		assert.match(await text(popup, "#notice"), /Download failed\. The file is no longer at that address/, "the failure is explained");
+		assert.equal(await text(popup, "#notice .noticeAction"), "Rescan", "an expired or missing link offers Rescan");
 		for (const d of await downloads(popup)) known.add(d.id);
 		log("PASS panel failure notice and retry:", await text(popup, "#progress"));
+
+		// ---- A download button with nothing to download says so instead of doing nothing.
+		await popup.evaluate(() => downloadEntries([], "Download best"));
+		assert.match(await text(popup, "#notice"), /Nothing to download/, "an empty download explains itself");
+		assert.equal(await text(popup, "#notice .noticeAction"), "Rescan", "an empty download offers Rescan");
+		await popup.evaluate(() => showNotice(""));
+		log("PASS empty download explains itself");
 
 		await popup.evaluate(
 			(good) =>
@@ -475,6 +482,7 @@ const jobFinished = (popup, jobId) =>
 		await waitFor(async () => /already saved/.test(await text(popup, "#notice")), 5000, "already-saved notice");
 		await sleep(1500);
 		assert.equal((await downloads(popup)).filter((d) => !known.has(d.id)).length, 0, "Download all skips saved artwork");
+		assert.equal(await text(popup, "#notice .noticeAction"), "Download anyway", "saved artwork can still be downloaded in bulk");
 		log("notice:", await text(popup, "#notice"));
 		await click(popup, "#btnBest");
 		await nextDownload(popup, known, "explicit re-download");
@@ -529,8 +537,24 @@ const jobFinished = (popup, jobId) =>
 		});
 		assert.equal(parseZip(Buffer.from(customBytes)).length, customItems.length + 1, "custom folder ZIP is complete");
 		assert.equal((await downloads(popup)).filter((d) => !known.has(d.id)).length, 0, "custom mode does not use the downloads API");
-		await setPrefs(popup, { saveMode: "default" });
 		log("PASS custom folder: ZIP written from the offscreen document without overwriting");
+
+		// ---- A chosen folder that was deleted is caught before downloading, with a way to choose again.
+		await popup.evaluate(async () => {
+			const root = await navigator.storage.getDirectory();
+			const gone = await root.getDirectoryHandle("gone-folder", { create: true });
+			await globalThis.DeviationLens.folder.setFolderHandle(gone);
+			await root.removeEntry("gone-folder");
+		});
+		await popup.evaluate((url) => startBatch([{ url, filename: "gone.png", folder: "DeviantArt", meta: {} }], "Gone folder"), goodUrl);
+		await waitFor(async () => /moved or deleted/.test(await text(popup, "#notice")), 10000, "deleted folder notice");
+		assert.equal(await text(popup, "#notice .noticeAction"), "Change save location", "a deleted folder offers another location");
+		await click(popup, "#notice .noticeAction");
+		await waitFor(() => popup.evaluate(() => document.querySelector("#saveChoice").open), 5000, "location choice from the notice");
+		await click(popup, "#btnChoiceDefault");
+		await waitFor(async () => /Save location changed/.test(await text(popup, "#notice")), 5000, "location changed notice");
+		assert.equal(await saveMode(), "default", "the new choice is stored");
+		log("PASS deleted custom folder: explained, and the location can be changed from the panel");
 
 		// ---- Choosing a folder at the first download writes there. The picker is replaced, as a test cannot operate it.
 		await popup.evaluate(() => {

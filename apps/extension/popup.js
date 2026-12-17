@@ -691,8 +691,14 @@ function zipNameFor(count) {
 	return `${[artist, title, `${count}-images`, today].filter(Boolean).join("_")}.zip`;
 }
 
+const rescanAction = { label: "Rescan", run: () => scan(false, true) };
+
 async function downloadEntries(entries, label) {
-	if (!entries.length) return;
+	// A click that does nothing looks like a broken extension, so an empty list always says why.
+	if (!entries.length) {
+		showNotice("Nothing to download: no images were found on this page. Press Rescan to look again.", "warn", rescanAction);
+		return;
+	}
 	startBatch(entries.map(itemFor), label);
 }
 
@@ -701,7 +707,7 @@ function downloadNew(entries, label) {
 	const fresh = entries.filter(({ img, asset }) => !isSaved(asset, img));
 	const skipped = entries.length - fresh.length;
 	if (entries.length && !fresh.length) {
-		showNotice(`All ${entries.length} image(s) are already saved. Select an image to download it again.`);
+		showNotice(`All ${entries.length} image(s) are already saved.`, "", { label: "Download anyway", run: () => downloadEntries(entries, label) });
 		return;
 	}
 	if (skipped) showNotice(`${skipped} already saved, skipped.`);
@@ -763,12 +769,23 @@ async function ensureSaveLocation() {
 	if (saveMode !== "custom") return true;
 	const access = await folder.requestAccess();
 	if (access.ok) return true;
-	showNotice(access.error, "err", { label: "Open Settings", run: openSettings });
+	showNotice(`${access.error} Choose where to save, then download again.`, "err", changeLocationAction);
 	return false;
 }
 
+// The location is asked for once and then remembered, so a broken choice needs a way back to the same question.
+async function changeSaveLocation() {
+	const mode = await askSaveLocation();
+	if (mode) showNotice("Save location changed. Press Download again.");
+}
+
+const changeLocationAction = { label: "Change save location", run: changeSaveLocation };
+
 async function startBatch(items, label, options) {
-	if (!items.length) return;
+	if (!items.length) {
+		showNotice("Nothing to download. Press Rescan to look for images again.", "warn", rescanAction);
+		return;
+	}
 	if (!(await ensureSaveLocation())) return;
 	if (!options?.separateFiles && state.prefs.zipDownloads && items.length > 1) {
 		startZip(items);
@@ -776,7 +793,7 @@ async function startBatch(items, label, options) {
 	}
 	const res = await sendBg({ type: "DA_DOWNLOAD_BATCH", items });
 	if (!res?.batchId) {
-		showNotice("Could not start the download.", "err");
+		showNotice("Could not start the download: the extension did not respond. Close and reopen the panel, then try again.", "err");
 		return;
 	}
 	state.batchId = res.batchId;
@@ -867,19 +884,43 @@ async function pollBatch() {
 	if (!state.batchId) return;
 	const st = await sendBg({ type: "DA_BATCH_STATUS", batchId: state.batchId });
 	if (!st) {
+		state.batchId = null;
 		setProgress("");
+		showNotice("Lost track of the download because the extension restarted. Open chrome://downloads to see what was saved.", "warn");
 		return;
 	}
-	const verb = st.finished ? "done" : "downloading";
-	setProgress(
-		`${verb}: ${st.done + st.failed}/${st.total}${st.failed ? ` · ${st.failed} failed` : ""}${!st.finished && st.current ? ` · ${st.current}` : ""}`,
-	);
+	setProgress(batchProgressText(st));
 	if (!st.finished) {
 		state.pollTimer = setTimeout(pollBatch, 500);
-	} else {
-		if (st.failed && st.errors?.length) showNotice(`Download error: ${st.errors[0].error}`, "warn");
-		state.batchId = null;
+		return;
 	}
+	state.batchId = null;
+	finishBatch(st);
+}
+
+function batchProgressText(st) {
+	const settled = st.done + st.failed + (st.cancelled || 0);
+	const failed = st.failed ? ` · ${st.failed} failed` : "";
+	const cancelled = st.cancelled ? ` · ${st.cancelled} cancelled` : "";
+	if (st.finished) return `done: ${settled}/${st.total}${failed}${cancelled}`;
+	const detail = st.current ? ` · ${st.current}` : st.pending ? ` · waiting for Chrome to finish ${st.pending} file(s)` : "";
+	return `downloading: ${settled}/${st.total}${failed}${cancelled}${detail}`;
+}
+
+// Offers the fix that matches the failure: fresh links, another save location, or simply trying again.
+function finishBatch(st) {
+	if (!st.failed) return;
+	const errors = st.errors || [];
+	const first = errors[0]?.error || "Unknown error.";
+	const text = st.failed === st.total ? `Download failed. ${first}` : `${st.failed} of ${st.total} image(s) failed. ${first}`;
+	let action = null;
+	if (errors.some((e) => e.kind === "link")) action = rescanAction;
+	else if (errors.some((e) => e.kind === "folder")) action = changeLocationAction;
+	else {
+		const items = errors.map((e) => e.item).filter(Boolean);
+		if (items.length) action = { label: "Retry failed", run: () => startBatch(items, "Retry failed", { separateFiles: true }) };
+	}
+	showNotice(text, "err", action);
 }
 
 async function copyText(text) {
