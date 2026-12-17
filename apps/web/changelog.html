@@ -10,11 +10,34 @@
 </head>
 <body>
   <a class="skip-link" href="#changelog-content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html" aria-label="Deviation Lens home"><img src="assets/icon48.png" alt="" width="36" height="36"><span class="brand-name">Deviation Lens</span><span class="brand-version" title="Version 0.2.1">0.2.1</span></a><button type="button" class="menu-toggle" aria-expanded="false" aria-controls="main-nav" aria-label="Open navigation"><span></span><span></span></button><nav id="main-nav" aria-label="Main navigation"><a href="index.html">Home</a><a class="nav-cta" href="index.html#install">Get the extension</a></nav></header>
+  <header class="site-header"><a class="brand" href="index.html" aria-label="Deviation Lens home"><img src="assets/icon48.png" alt="" width="36" height="36"><span class="brand-name">Deviation Lens</span><span class="brand-version" title="Version 0.2.2">0.2.2</span></a><button type="button" class="menu-toggle" aria-expanded="false" aria-controls="main-nav" aria-label="Open navigation"><span></span><span></span></button><nav id="main-nav" aria-label="Main navigation"><a href="index.html">Home</a><a class="nav-cta" href="index.html#install">Get the extension</a></nav></header>
   <main id="changelog-content" class="privacy-page changelog-page">
     <p class="eyebrow">Changelog</p>
     <h1>What changed, version by version.</h1>
-    <p>New features, changes, and fixes in each release of Deviation Lens, newest first. Found a problem? <a href="https://github.com/jorgeadev/deviation-lens/issues" target="_blank" rel="noopener noreferrer">Report it on GitHub</a>.</p>
+    <p>New features, changes, and fixes in each release of Deviation Lens, newest first. Found a problem? Email <a href="mailto:deviationlens@gmail.com">deviationlens@gmail.com</a>, ask on the <a href="https://chromewebstore.google.com/detail/deviation-lens/gkcejfnaghdbhhggjndkhpnfajnfpigc/support" target="_blank" rel="noopener noreferrer">Chrome Web Store Support tab</a>, or <a href="https://github.com/jorgeadev/deviation-lens/issues" target="_blank" rel="noopener noreferrer">report it on GitHub</a>.</p>
+
+    <article class="release" id="v0.2.2">
+      <header class="release-heading">
+        <h2>0.2.2</h2>
+        <time datetime="2026-12">December 2026</time>
+      </header>
+      <h3 class="release-kind fixed">Fixed</h3>
+      <ul>
+        <li>Downloads that fail now say so. Before, a download that DeviantArt refused could show as done with no file saved.</li>
+        <li>Image links stop working after a while, and the side panel can stay open for hours. Links are now renewed before downloading, and a refused download is retried once with a fresh link.</li>
+        <li>If Chrome stops the extension in the middle of several downloads, the rest still download when it starts again.</li>
+        <li>A download folder that was moved or deleted is found before downloading, with a button to choose where to save again.</li>
+        <li>A download button with nothing to download now says why, instead of doing nothing.</li>
+      </ul>
+      <h3 class="release-kind added">Added</h3>
+      <ul>
+        <li>Each failed download now says why, and offers the matching fix: Rescan, Change save location, or Retry failed.</li>
+        <li>A new question-mark button next to the gear in the side panel, “Download not working?”, checks the extension, the save location and the page, and says what to do. You can copy the results into a bug report.</li>
+        <li>Reset download settings, in Settings, makes the next download ask where to save again.</li>
+        <li>Download anyway, when every image in a bulk download is already saved.</li>
+        <li>You can send the download check report by email or on the Chrome Web Store Support tab, without a GitHub account.</li>
+      </ul>
+    </article>
 
     <article class="release" id="v0.2.1">
       <header class="release-heading">

@@ -11,7 +11,7 @@ body:
     attributes:
       label: Extension version
       description: "Find this in the browser extension details."
-      placeholder: "0.2.1"
+      placeholder: "0.2.2"
     validations:
       required: true
   - type: input
@@ -21,6 +21,14 @@ body:
       placeholder: "Chrome 141"
     validations:
       required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Download check report
+      description: "If downloads fail: in the panel, click \"Download not working?\", then Copy report, and paste it here. It has no image links or account details."
+      render: text
+    validations:
+      required: false
   - type: textarea
     id: steps
     attributes:

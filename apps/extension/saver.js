@@ -1,5 +1,5 @@
 const $ = (s) => document.querySelector(s);
-const { naming, history: savedHistory, folder, createDropdown } = globalThis.DeviationLens;
+const { naming, history: savedHistory, folder, createDropdown, diagnostics } = globalThis.DeviationLens;
 
 function setStatus(text, kind) {
 	const s = $("#status");
@@ -253,3 +253,61 @@ $("#aboutVersion").textContent = chrome.runtime.getManifest().version;
 
 initDownloadOptions();
 refresh();
+
+let checkReport = "";
+
+async function runCheck() {
+	const list = $("#checkList");
+	$("#checkStatus").textContent = "Checking…";
+	$("#btnRunCheck").disabled = true;
+	try {
+		const checks = await diagnostics.run(null);
+		checkReport = diagnostics.report(checks, null);
+		list.replaceChildren(
+			...checks.map((check) => {
+				const item = document.createElement("li");
+				item.className = check.status;
+				const title = document.createElement("b");
+				title.textContent = `${check.label} · ${diagnostics.STATUS_LABEL[check.status] || check.status}`;
+				const detail = document.createElement("span");
+				detail.textContent = check.detail;
+				item.append(title, detail);
+				return item;
+			}),
+		);
+		const problems = checks.filter((c) => c.status === "err" || c.status === "warn").length;
+		$("#checkStatus").textContent = problems ? `Found ${problems} thing(s) to fix. Each line says what to do.` : "No problems found here.";
+		$("#linkCheckEmail").href = diagnostics.emailUrl(checkReport);
+		$("#checkHelp").classList.remove("hidden");
+	} finally {
+		$("#btnRunCheck").disabled = false;
+	}
+}
+
+$("#btnRunCheck").addEventListener("click", runCheck);
+async function copyCheckReport(message) {
+	try {
+		await navigator.clipboard.writeText(checkReport);
+		$("#checkStatus").textContent = message;
+	} catch (_e) {
+		$("#checkStatus").textContent = "Could not copy the report. Select the lines above and copy them instead.";
+	}
+}
+
+$("#btnCopyCheck").addEventListener("click", () =>
+	copyCheckReport(`Report copied. Paste it into an email to ${diagnostics.SUPPORT_EMAIL}, or on the Chrome Web Store Support tab.`),
+);
+$("#linkCheckEmail").addEventListener("click", () =>
+	copyCheckReport(
+		`Your email app should open with the report. If it does not, write to ${diagnostics.SUPPORT_EMAIL} and paste the report: it is copied.`,
+	),
+);
+$("#linkCheckStore").addEventListener("click", () =>
+	copyCheckReport("Report copied. On the Support tab, choose to report a problem or ask a question, and paste it into your message."),
+);
+$("#btnResetDownloads").addEventListener("click", async () => {
+	await diagnostics.resetDownloadSettings();
+	await refresh();
+	setStatus("Download settings were reset. The next download asks where to save.", "ok");
+	if ($("#checkList").children.length) await runCheck();
+});

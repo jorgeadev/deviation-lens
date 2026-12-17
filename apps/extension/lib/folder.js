@@ -79,11 +79,14 @@
 		try {
 			let permission = await handle.queryPermission({ mode: "readwrite" });
 			if (permission !== "granted") permission = await handle.requestPermission({ mode: "readwrite" });
-			if (permission === "granted") return { ok: true };
+			if (permission !== "granted") return { ok: false, error: "Access to the download folder was not allowed." };
+			// Permission survives the folder being moved, renamed or deleted. Listing it finds that out before any download.
+			for await (const _name of handle.keys()) break;
+			return { ok: true };
 		} catch (e) {
+			if (e?.name === "NotFoundError") return { ok: false, error: `The download folder “${handle.name}” was moved or deleted.` };
 			return { ok: false, error: `Could not reach the download folder: ${e?.message || e}` };
 		}
-		return { ok: false, error: "Access to the download folder was not allowed." };
 	}
 
 	async function writeBlob(root, relativePath, blob) {

@@ -321,16 +321,120 @@ const jobFinished = (popup, jobId) =>
 		await waitFor(() => popup.evaluate(() => !!document.querySelector("#notice .noticeAction")), 15000, "retry button");
 		assert.match(await text(popup, "#notice"), /1 image\(s\) could not be added/, "panel reports the failure");
 		await click(popup, "#notice .noticeAction");
-		// The browser accepts the separate download and reports the 404 on the download itself, so the item ends up interrupted.
-		await waitFor(async () => /done: 1\/1/.test(await text(popup, "#progress")), 30000, "retry as a separate file");
-		await waitFor(
-			async () => (await downloads(popup)).some((d) => !known.has(d.id) && d.state === "interrupted"),
-			30000,
-			"retried download to settle",
+		// The browser accepts the separate download and reports the 404 on the download itself. That must count as a failure.
+		await waitFor(async () => /done: 1\/1 · 1 failed/.test(await text(popup, "#progress")), 30000, "retry reported as failed");
+		assert.ok(
+			(await downloads(popup)).some((d) => !known.has(d.id) && d.state === "interrupted"),
+			"the retried download was interrupted",
 		);
-		assert.equal(await popup.evaluate(() => document.querySelector("#notice").classList.contains("hidden")), true, "retry clears the notice");
+		// A missing file is a link problem, so the panel first looks for a fresh link; there is none for this one.
+		await waitFor(async () => /Download failed\./.test(await text(popup, "#notice")), 15000, "failure notice");
+		assert.match(await text(popup, "#notice"), /Download failed\. The file is no longer at that address/, "the failure is explained");
+		assert.equal(await text(popup, "#notice .noticeAction"), "Rescan", "an expired or missing link offers Rescan");
 		for (const d of await downloads(popup)) known.add(d.id);
 		log("PASS panel failure notice and retry:", await text(popup, "#progress"));
+
+		// ---- A download button with nothing to download says so instead of doing nothing.
+		await popup.evaluate(() => downloadEntries([], "Download best"));
+		assert.match(await text(popup, "#notice"), /Nothing to download/, "an empty download explains itself");
+		assert.equal(await text(popup, "#notice .noticeAction"), "Rescan", "an empty download offers Rescan");
+		await popup.evaluate(() => showNotice(""));
+		log("PASS empty download explains itself");
+
+		// ---- Expired links: renewed before downloading from an old scan, and retried once after a refusal.
+		const tokenUrl = await popup.evaluate(() =>
+			Array.from(document.querySelectorAll(".row"))
+				.map((r) => r.dataset.url)
+				.find((u) => /[?&]token=/.test(u)),
+		);
+		if (!tokenUrl) {
+			log("SKIP expired links: no row on this page has a token");
+		} else {
+			const expiredUrl = tokenUrl.replace(/([?&]token=)[^&]+/, "$1expired");
+			const expiredItem = [{ url: expiredUrl, filename: "expired.png", folder: "DeviantArt", meta: {} }];
+			const newDownloads = async () => (await downloads(popup)).filter((d) => !known.has(d.id));
+			// The image host has to refuse the bad token, or there is nothing to recover from.
+			const refused = await sendMessage(popup, { type: "DA_PROBE", url: expiredUrl });
+			if (refused.ok) {
+				log("SKIP expired links: the image host accepted a bad token", refused.status);
+			} else {
+				await popup.evaluate((items) => startBatch(items, "Expired", { separateFiles: true }), expiredItem);
+				await waitFor(async () => /^done: 1\/1$/.test(await text(popup, "#progress")), 30000, "retry with a fresh link");
+				const settled = await waitFor(
+					async () => {
+						const list = await newDownloads();
+						return list.some((d) => d.state === "complete") && list.every((d) => d.state !== "in_progress") ? list : null;
+					},
+					30000,
+					"expired downloads to settle",
+				);
+				assert.ok(
+					settled.some((d) => d.state === "interrupted"),
+					"the expired link failed first",
+				);
+				assert.ok(isImage(fs.readFileSync(settled.find((d) => d.state === "complete").filename)), "the retry saved the image");
+				for (const d of settled) known.add(d.id);
+				log("PASS expired link retried with a fresh one");
+
+				await popup.evaluate(() => {
+					state.scannedAt = 0;
+				});
+				await popup.evaluate((items) => startBatch(items, "Old scan", { separateFiles: true }), expiredItem);
+				const fromOldScan = await waitFor(
+					async () => {
+						const list = await newDownloads();
+						return list.length && list.every((d) => d.state !== "in_progress") ? list : null;
+					},
+					30000,
+					"download from an old scan",
+				);
+				assert.deepEqual(
+					fromOldScan.map((d) => d.state),
+					["complete"],
+					"links from an old scan are renewed before downloading",
+				);
+				for (const d of fromOldScan) known.add(d.id);
+				log("PASS links from an old scan are renewed first");
+			}
+		}
+
+		// ---- Batches are kept in session storage, so a worker that stopped mid-batch finishes it when it starts again.
+		// Puppeteer cannot stop an extension worker reliably, so the test leaves the record a stopped worker leaves behind
+		// (one item being started, the rest queued) and runs the startup step.
+		const workerTarget = await browser.waitForTarget((t) => t.type() === "service_worker" && t.url().startsWith(`chrome-extension://${extId}/`), {
+			timeout: 15000,
+		});
+		const restartItems = smallUrls.slice(0, 3).map((url, i) => ({ url, filename: `restart${i}.png`, folder: "DeviantArt", meta: {} }));
+		const restartedId = await (await workerTarget.worker()).evaluate(async (items) => {
+			const st = await newBatch(items.slice(1));
+			await updateBatch(st.id, (s) => {
+				s.total = items.length;
+				s.currentItem = items[0];
+				s.current = items[0].filename;
+			});
+			await resumeBatches();
+			return st.id;
+		}, restartItems);
+		assert.equal((await sendMessage(popup, { type: "DA_ACTIVE_BATCH" })).batchId, restartedId, "the resumed batch is reported as active");
+		await popup.evaluate((id) => {
+			state.batchId = id;
+			state.batchOptions = null;
+			pollBatch();
+		}, restartedId);
+		await waitFor(async () => /^done: 3\/3 · 1 failed$/.test(await text(popup, "#progress")), 30000, "resumed batch to finish");
+		assert.match(await text(popup, "#notice"), /restarted while starting this download/, "the interrupted item is reported");
+		assert.equal(await text(popup, "#notice .noticeAction"), "Retry failed", "the interrupted item can be retried");
+		const resumedFiles = await waitFor(
+			async () => {
+				const list = (await downloads(popup)).filter((d) => !known.has(d.id));
+				return list.length === 2 && list.every((d) => d.state === "complete") ? list : null;
+			},
+			30000,
+			"resumed downloads",
+		);
+		for (const d of resumedFiles) known.add(d.id);
+		await popup.evaluate(() => showNotice(""));
+		log("PASS a batch left by a stopped worker is finished on restart");
 
 		await popup.evaluate(
 			(good) =>
@@ -475,6 +579,7 @@ const jobFinished = (popup, jobId) =>
 		await waitFor(async () => /already saved/.test(await text(popup, "#notice")), 5000, "already-saved notice");
 		await sleep(1500);
 		assert.equal((await downloads(popup)).filter((d) => !known.has(d.id)).length, 0, "Download all skips saved artwork");
+		assert.equal(await text(popup, "#notice .noticeAction"), "Download anyway", "saved artwork can still be downloaded in bulk");
 		log("notice:", await text(popup, "#notice"));
 		await click(popup, "#btnBest");
 		await nextDownload(popup, known, "explicit re-download");
@@ -529,8 +634,65 @@ const jobFinished = (popup, jobId) =>
 		});
 		assert.equal(parseZip(Buffer.from(customBytes)).length, customItems.length + 1, "custom folder ZIP is complete");
 		assert.equal((await downloads(popup)).filter((d) => !known.has(d.id)).length, 0, "custom mode does not use the downloads API");
-		await setPrefs(popup, { saveMode: "default" });
 		log("PASS custom folder: ZIP written from the offscreen document without overwriting");
+
+		// ---- A chosen folder that was deleted is caught before downloading, with a way to choose again.
+		await popup.evaluate(async () => {
+			const root = await navigator.storage.getDirectory();
+			const gone = await root.getDirectoryHandle("gone-folder", { create: true });
+			await globalThis.DeviationLens.folder.setFolderHandle(gone);
+			await root.removeEntry("gone-folder");
+		});
+		await popup.evaluate((url) => startBatch([{ url, filename: "gone.png", folder: "DeviantArt", meta: {} }], "Gone folder"), goodUrl);
+		await waitFor(async () => /moved or deleted/.test(await text(popup, "#notice")), 10000, "deleted folder notice");
+		assert.equal(await text(popup, "#notice .noticeAction"), "Change save location", "a deleted folder offers another location");
+		await click(popup, "#notice .noticeAction");
+		await waitFor(() => popup.evaluate(() => document.querySelector("#saveChoice").open), 5000, "location choice from the notice");
+		await click(popup, "#btnChoiceDefault");
+		await waitFor(async () => /Save location changed/.test(await text(popup, "#notice")), 5000, "location changed notice");
+		assert.equal(await saveMode(), "default", "the new choice is stored");
+		log("PASS deleted custom folder: explained, and the location can be changed from the panel");
+
+		// ---- The download check finds the same problem, and Reset returns download settings to a new install's.
+		await popup.evaluate(async () => {
+			const root = await navigator.storage.getDirectory();
+			const gone = await root.getDirectoryHandle("gone-again", { create: true });
+			await globalThis.DeviationLens.folder.setFolderHandle(gone);
+			await root.removeEntry("gone-again");
+			await chrome.storage.local.set({ saveMode: "custom", folderName: "gone-again" });
+		});
+		await click(popup, "#btnDiag");
+		await waitFor(() => popup.evaluate(() => !document.querySelector("#btnDiagCopy").disabled), 30000, "download check");
+		const checkText = await text(popup, "#diagList");
+		assert.match(checkText, /Save location · Problem.*moved or deleted/, "the check finds the deleted folder");
+		for (const line of [/Extension background · OK/, /Page connection · OK/, /Image server · OK/])
+			assert.match(checkText, line, `the check reports ${line.source}`);
+		const checkReport = await popup.evaluate(() => diagReport);
+		assert.match(checkReport, /\[Problem\] Save location/, "the report lists the problem");
+		assert.doesNotMatch(checkReport, /token=|wixmp/i, "the report leaves out image links");
+		const help = await popup.evaluate(() => ({
+			visible: !document.querySelector("#diagHelp").classList.contains("hidden"),
+			email: document.querySelector("#linkDiagEmail").href,
+			store: document.querySelector("#linkDiagStore").href,
+		}));
+		assert.equal(help.visible, true, "the ways to send the report appear after the check");
+		assert.match(help.email, /^mailto:deviationlens@gmail\.com\?subject=/, "Email the report writes to the support address");
+		const emailBody = new URL(help.email).searchParams.get("body") || "";
+		assert.match(emailBody, /\[Problem\] Save location/, "the email contains the report");
+		assert.doesNotMatch(help.email, /token|wixmp/i, "the email leaves out image links");
+		assert.match(help.store, /chromewebstore\.google\.com\/detail\/deviation-lens\/[a-z]+\/support$/, "the store link opens the Support tab");
+		await click(popup, "#btnDiagReset");
+		await waitFor(async () => /were reset/.test(await text(popup, "#diagStatus")), 30000, "reset");
+		assert.equal(await saveMode(), undefined, "reset forgets the save location");
+		assert.equal(
+			await popup.evaluate(() => globalThis.DeviationLens.folder.getFolderHandle().then((h) => !!h)),
+			false,
+			"reset forgets the folder",
+		);
+		assert.match(await text(popup, "#diagList"), /Save location · OK.*Not chosen yet/, "the check runs again after the reset");
+		await click(popup, "#btnDiagClose");
+		await setPrefs(popup, { saveMode: "default" });
+		log("PASS download check and reset");
 
 		// ---- Choosing a folder at the first download writes there. The picker is replaced, as a test cannot operate it.
 		await popup.evaluate(() => {

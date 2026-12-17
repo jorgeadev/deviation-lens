@@ -11,9 +11,10 @@
     <header class="top">
       <img src="icons/icon48.png" alt="" class="logo">
       <div class="titles">
-        <div class="app-title"><div class="app">Deviation Lens</div><span class="app-version" title="Version 0.2.1">0.2.1</span></div>
+        <div class="app-title"><div class="app">Deviation Lens</div><span class="app-version" title="Version 0.2.2">0.2.2</span></div>
         <div class="page" id="pageMeta">Scanning the page…</div>
       </div>
+      <button id="btnDiag" class="panelIcon" type="button" aria-label="Download not working?" title="Download not working?"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></button>
       <button id="btnOpenSettings" class="panelIcon" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.82-1.17l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.26 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.17-2.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </header>
 
@@ -68,9 +69,31 @@
     <p id="saveChoiceError" class="saveChoiceError hidden" role="alert"></p>
     <button type="button" id="btnChoiceCancel" class="btn ghost saveChoiceCancel">Cancel this download</button>
   </dialog>
+  <dialog id="diagDialog" class="saveChoice diagDialog" aria-labelledby="diagTitle">
+    <h2 id="diagTitle">Download check</h2>
+    <p id="diagIntro">Checking the extension, the save location and this page…</p>
+    <ul id="diagList" class="diagList"></ul>
+    <p id="diagStatus" class="diagStatus" role="status"></p>
+    <div class="diagActions">
+      <button type="button" id="btnDiagReset" class="btn">Reset download settings</button>
+      <button type="button" id="btnDiagClose" class="btn ghost">Close</button>
+    </div>
+    <section id="diagHelp" class="diagHelp hidden" aria-labelledby="diagHelpTitle">
+      <h3 id="diagHelpTitle">Still not working? Send us the report</h3>
+      <p>The report has no image links or account details.</p>
+      <div class="diagActions">
+        <a id="linkDiagEmail" class="btn primary" href="mailto:deviationlens@gmail.com">Email the report</a>
+        <a id="linkDiagStore" class="btn" href="https://chromewebstore.google.com/detail/deviation-lens/gkcejfnaghdbhhggjndkhpnfajnfpigc/support" target="_blank" rel="noopener noreferrer">Ask on the Chrome Web Store</a>
+        <button type="button" id="btnDiagCopy" class="btn ghost" disabled>Copy report</button>
+      </div>
+      <p class="diagDev">Developer? <a id="linkDiagGithub" href="https://github.com/jorgeadev/deviation-lens/issues/new?template=bug_report.yml" target="_blank" rel="noopener noreferrer">Report it on GitHub</a>.</p>
+    </section>
+  </dialog>
   <script src="lib/naming.js"></script>
   <script src="lib/history.js"></script>
   <script src="lib/folder.js"></script>
+  <script src="lib/download-errors.js"></script>
+  <script src="lib/diagnostics.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
