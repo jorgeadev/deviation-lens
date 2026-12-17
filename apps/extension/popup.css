@@ -693,6 +693,10 @@ body {
 		border-color 0.12s;
 }
 
+.panelIcon + .panelIcon {
+	margin-left: 6px;
+}
+
 .panelIcon:hover,
 .panelIcon:focus-visible {
 	color: var(--text);
@@ -763,23 +767,6 @@ body {
 .saveChoiceCancel {
 	display: block;
 	margin: 12px auto 0;
-}
-
-.linkBtn {
-	display: block;
-	margin: 6px auto 0;
-	padding: 2px 4px;
-	border: 0;
-	background: none;
-	color: var(--muted);
-	font-size: 11px;
-	text-decoration: underline;
-	cursor: pointer;
-}
-
-.linkBtn:hover,
-.linkBtn:focus-visible {
-	color: var(--text);
 }
 
 .diagDialog {

@@ -54,7 +54,7 @@ The [extension manifest](apps/extension/manifest.json) requires Chrome 141 or ne
 
 If a download fails, the side panel says why and offers a fix. When nothing seems to work:
 
-1. Click **Download not working?** at the bottom of the side panel. The check tests the extension, the save location, recent downloads, the connection to the page, and whether the image server still answers. Each problem comes with what to do.
+1. Click **Download not working?** (the question-mark button next to the gear at the top of the side panel). The check tests the extension, the save location, recent downloads, the connection to the page, and whether the image server still answers. Each problem comes with what to do.
 2. If the save location is the problem, or you are not sure, choose **Reset download settings**. The next download asks where to save again. Other settings and the saved-image history stay.
 3. If downloads still fail, send the report from the same dialog. The report has no image links or account details.
    - **Email the report** opens your email app with a message to [deviationlens@gmail.com](mailto:deviationlens@gmail.com) and the report filled in. Add a sentence about what happened and send it.
