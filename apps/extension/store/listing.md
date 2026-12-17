@@ -28,9 +28,10 @@ Confirm the page is publicly accessible after the GitHub Pages deployment before
 
 ## Support
 
-- Turn on the **Support** tab for the item in the Developer Dashboard, so users without GitHub can ask questions and report problems there. The extension's "Ask on the Chrome Web Store" button opens it: `https://chromewebstore.google.com/detail/deviation-lens/gkcejfnaghdbhhggjndkhpnfajnfpigc/support`
+- Turn on the **Support** tab: in the Developer Dashboard, open **Account** and, under **Item support**, turn on **Visibility**. Users without GitHub can then ask questions and report problems there. Under **Account settings → Notifications**, turn on **Item support issue received** to get an email for each request. Requests appear in the dashboard under **User Support**.
+- The extension's "Ask on the Chrome Web Store" button opens the Support tab: `https://chromewebstore.google.com/detail/deviation-lens/gkcejfnaghdbhhggjndkhpnfajnfpigc/support`
 - Support email (shown on the listing, and used by "Email the report"): `deviationlens@gmail.com`
-- Support URL, for developers: https://github.com/jorgeadev/deviation-lens/issues
+- Leave **Support URL** (Store Listing → Additional fields) empty. A Support URL sends users to that site instead of the Support tab, and the "Ask on the Chrome Web Store" button would stop reaching it. Developers reach GitHub issues through the "Developer? Report it on GitHub" link in the extension: https://github.com/jorgeadev/deviation-lens/issues
 
 ## Privacy practices form
 

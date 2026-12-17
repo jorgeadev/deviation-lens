@@ -33,7 +33,7 @@ Run these from the repository root.
 
 7. In the Chrome Web Store Developer Dashboard, upload `dist/extension/deviation-lens-<version>.zip` as a new package for the existing item.
 8. Update the listing from [listing.md](listing.md), then upload the store images from `apps/web/assets/<version>/store/`: everything in `screenshots/` in numbered order, the small promo tile, and the marquee promo tile. `pnpm shots` also packs them into `dist/store/deviation-lens-<version>-store-images.zip`.
-9. Check that the **Support** tab is turned on and the support email is deviationlens@gmail.com (see [listing.md](listing.md)). On the **Privacy** tab, update the permission justifications and data disclosures from [listing.md](listing.md). Remove any justification for a permission the manifest no longer requests. Check them against the uploaded package and Google's current policies.
+9. Check that the **Support** tab is turned on, the support email is deviationlens@gmail.com and **Support URL** is empty (see [listing.md](listing.md)). On the **Privacy** tab, update the permission justifications and data disclosures from [listing.md](listing.md). Remove any justification for a permission the manifest no longer requests. Check them against the uploaded package and Google's current policies.
 10. Submit for review. After approval, tag the published commit: `git tag v<version>` and `git push origin v<version>`.
 
 Keep `STORE_URL` in [apps/web/app.js](../../web/app.js) aligned if the listing URL changes.
