@@ -20,6 +20,8 @@ Run these from the repository root.
    - Restart Chrome with a custom folder set, then download. An access prompt should appear rather than an error.
    - In "Ask every time", confirm one Save As dialog for a single image and one for a ZIP.
    - On a site outside DeviantArt, enable "Find images on any page", grant access, and download. Confirm "Save failed as separate files" recovers any image that could not join the ZIP.
+   - Rename or delete the custom folder, then download. The panel should say the folder was moved or deleted and offer "Change save location".
+   - Click "Download not working?", then "Copy report", and check that the pasted report has no image links.
    - Update from the previous published version, and confirm that no permission prompt appears and settings survive.
 
 ### Publish the site

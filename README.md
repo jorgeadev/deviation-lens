@@ -21,6 +21,8 @@ Deviation Lens is the Chrome extension in [`apps/extension/`](apps/extension/) f
 - Choose where downloads go on your first download: a folder, a Save As dialog each time, or your Downloads folder.
 - Change every option on one settings page, opened from the gear icon in the side panel.
 - Rescan the current page and follow navigation in the active tab.
+- See why a download failed, with the matching fix: Rescan, Change save location, or Retry failed. Expired image links are renewed automatically.
+- Run a download check from **Download not working?** in the side panel, and reset the download settings from the settings page.
 
 Results depend on the page and its image host. Deviation Lens does not control which image variants a source makes available.
 
@@ -48,6 +50,25 @@ Install the published [Chrome Web Store release](https://chromewebstore.google.c
 
 The [extension manifest](apps/extension/manifest.json) requires Chrome 141 or newer.
 
+## Troubleshooting downloads
+
+If a download fails, the side panel says why and offers a fix. When nothing seems to work:
+
+1. Click **Download not working?** at the bottom of the side panel. The check tests the extension, the save location, recent downloads, the connection to the page, and whether the image server still answers. Each problem comes with what to do.
+2. If the save location is the problem, or you are not sure, choose **Reset download settings**. The next download asks where to save again. Other settings and the saved-image history stay.
+3. If downloads still fail, choose **Copy report** and paste it into a [bug report](https://github.com/jorgeadev/deviation-lens/issues/new?template=bug_report.yml). The report has no image links or account details.
+
+Common causes:
+
+| What you see | Cause | Fix |
+| --- | --- | --- |
+| "DeviantArt refused the file" or "no longer at that address" | Image links expire, and the side panel can stay open for hours. The extension renews them and retries once. | Press **Rescan**, then download again. |
+| "The download folder was moved or deleted" | The custom folder was renamed, moved, or removed. | **Change save location**. |
+| "Chrome will ask for access again" | Chrome drops folder access after a restart. | Download again and allow access when Chrome asks. |
+| "Nothing to download" | The scan found no images, or the page changed. | Press **Rescan**, or **Reveal full** on an artwork page. |
+
+The same check and the reset button are also in the **Troubleshooting** section of the settings page.
+
 ## Permissions and privacy
 
 The [extension manifest](apps/extension/manifest.json) lists the permissions used for the current features:
@@ -58,7 +79,7 @@ The [extension manifest](apps/extension/manifest.json) lists the permissions use
 | `sidePanel` | Show scan results beside the page. |
 | `downloads` | Save images you choose through Chrome. |
 | `offscreen` | Build ZIP files in the browser, and let them finish if the side panel closes. |
-| `storage` | Save extension preferences. |
+| `storage` | Save extension preferences, and keep track of downloads in progress for the current browser session. |
 | `tabs` | Identify the active tab and update results when its page changes. |
 | DeviantArt and WixMP host access (HTTPS) | Scan supported DeviantArt pages and access related image hosts. |
 | Optional access to other sites | Scan a site only after you enable **Find images on any page** and grant Chrome access. |
@@ -83,11 +104,11 @@ Common commands:
 | `pnpm check:biome` | Run Biome formatting and lint checks. |
 | `pnpm format` | Format supported files with Biome. |
 | `pnpm lint` | Run Biome lint rules. |
-| `pnpm test:unit` | Run unit tests for the ZIP writer, file naming, and the permissions list. |
+| `pnpm test:unit` | Run unit tests for the ZIP writer, file naming, download error messages, and the permissions list. |
 | `pnpm shots` | Build the website images and store screenshots for the current version in `apps/web/assets/<version>/`. |
 | `pnpm video` | Render the promo video and its posters for the current version in `apps/web/assets/<version>/`. Requires `ffmpeg`. |
 | `pnpm test:smoke` | Run the save-folder support smoke check. |
-| `pnpm test:e2e` | Run browser checks against live DeviantArt pages, including scanning, ZIP downloads, settings, and profile ranges. |
+| `pnpm test:e2e` | Run browser checks against live DeviantArt pages, including scanning, ZIP downloads, failed and expired downloads, the download check, settings, and profile ranges. |
 
 The repository recommends the Biome VS Code extension. Formatting and Biome fixes run on save when that extension is installed. Browser test binaries and generated output are local files under `packages/tools/browsers/` and `packages/tools/out/`.
 
