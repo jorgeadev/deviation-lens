@@ -1,5 +1,5 @@
 const $ = (s) => document.querySelector(s);
-const { naming, history: savedHistory, folder } = globalThis.DeviationLens;
+const { naming, history: savedHistory, folder, diagnostics } = globalThis.DeviationLens;
 
 const state = {
 	tabId: null,
@@ -11,6 +11,8 @@ const state = {
 	selected: new Set(),
 	probe: null,
 	batchId: null,
+	batchOptions: null,
+	scannedAt: 0,
 	pollTimer: null,
 	jobId: null,
 	jobTimer: null,
@@ -62,9 +64,6 @@ function svgIcon(paths, size) {
 	});
 	return svg;
 }
-
-const _esc = (s) =>
-	String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 function fmtBytes(b) {
 	if (b == null || !Number.isFinite(b)) return "…";
@@ -142,10 +141,19 @@ async function ensureContentScript(tab, permissionGranted) {
 		if (!allowed) return false;
 	}
 	try {
+		// A copy left behind by an earlier version of the extension no longer answers, and would stop a new one from starting.
+		await chrome.scripting.executeScript({
+			target: { tabId },
+			func: () => {
+				const stale = window.__DA_IMAGE_HUNTER__;
+				if (typeof stale?.stop === "function") stale.stop();
+				delete window.__DA_IMAGE_HUNTER__;
+			},
+		});
 		await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
 	} catch (_e) {}
 	const ping2 = await sendTo(tabId, { type: "DA_PING" });
-	return !!(ping2?.ok);
+	return !!ping2?.ok;
 }
 
 function showNotice(text, kind, action) {
@@ -198,7 +206,9 @@ function allImages() {
 	state.data.assets = state.data.assets.filter((asset) => asset.images.length > 0);
 	const out = [];
 	state.data.assets.forEach((asset) => {
-		asset.images.forEach((img) => { out.push({ img, asset }); });
+		asset.images.forEach((img) => {
+			out.push({ img, asset });
+		});
 	});
 	return out;
 }
@@ -457,7 +467,9 @@ function renderList(keepScroll) {
 			head.appendChild(best);
 		}
 		list.appendChild(head);
-		rows.forEach((img) => { list.appendChild(buildRow(img, asset)); });
+		rows.forEach((img) => {
+			list.appendChild(buildRow(img, asset));
+		});
 	});
 
 	if (total > shown) {
@@ -681,8 +693,14 @@ function zipNameFor(count) {
 	return `${[artist, title, `${count}-images`, today].filter(Boolean).join("_")}.zip`;
 }
 
+const rescanAction = { label: "Rescan", run: () => scan(false, true) };
+
 async function downloadEntries(entries, label) {
-	if (!entries.length) return;
+	// A click that does nothing looks like a broken extension, so an empty list always says why.
+	if (!entries.length) {
+		showNotice("Nothing to download: no images were found on this page. Press Rescan to look again.", "warn", rescanAction);
+		return;
+	}
 	startBatch(entries.map(itemFor), label);
 }
 
@@ -691,7 +709,7 @@ function downloadNew(entries, label) {
 	const fresh = entries.filter(({ img, asset }) => !isSaved(asset, img));
 	const skipped = entries.length - fresh.length;
 	if (entries.length && !fresh.length) {
-		showNotice(`All ${entries.length} image(s) are already saved. Select an image to download it again.`);
+		showNotice(`All ${entries.length} image(s) are already saved.`, "", { label: "Download anyway", run: () => downloadEntries(entries, label) });
 		return;
 	}
 	if (skipped) showNotice(`${skipped} already saved, skipped.`);
@@ -753,25 +771,91 @@ async function ensureSaveLocation() {
 	if (saveMode !== "custom") return true;
 	const access = await folder.requestAccess();
 	if (access.ok) return true;
-	showNotice(access.error, "err", { label: "Open Settings", run: openSettings });
+	showNotice(`${access.error} Choose where to save, then download again.`, "err", changeLocationAction);
 	return false;
 }
 
+// The location is asked for once and then remembered, so a broken choice needs a way back to the same question.
+async function changeSaveLocation() {
+	const mode = await askSaveLocation();
+	if (mode) showNotice("Save location changed. Press Download again.");
+}
+
+const changeLocationAction = { label: "Change save location", run: changeSaveLocation };
+
 async function startBatch(items, label, options) {
-	if (!items.length) return;
+	if (!items.length) {
+		showNotice("Nothing to download. Press Rescan to look for images again.", "warn", rescanAction);
+		return;
+	}
 	if (!(await ensureSaveLocation())) return;
+	if (!options?.fresh && Date.now() - state.scannedAt > LINK_MAX_AGE_MS) {
+		setProgress("Getting fresh links…");
+		const fresh = await freshLinkMap();
+		setProgress("");
+		if (fresh) items = items.map((item) => ({ ...item, url: fresh(item.url) }));
+	}
 	if (!options?.separateFiles && state.prefs.zipDownloads && items.length > 1) {
 		startZip(items);
 		return;
 	}
 	const res = await sendBg({ type: "DA_DOWNLOAD_BATCH", items });
 	if (!res?.batchId) {
-		showNotice("Could not start the download.", "err");
+		showNotice("Could not start the download: the extension did not respond. Close and reopen the panel, then try again.", "err");
 		return;
 	}
 	state.batchId = res.batchId;
+	state.batchOptions = options || null;
 	setProgress(`${label}: 0/${items.length}`);
 	pollBatch();
+}
+
+// Image and download links carry access tokens that expire after a while, and the side panel can stay open for hours.
+const LINK_MAX_AGE_MS = 10 * 60 * 1000;
+const fileKeyOf = (url) => (/^https:\/\/[^/]+\/[fu]\/[^/]+\/[^/?#]+/i.exec(url) || [])[0] || "";
+
+// Asks the page for current links and returns a function that swaps an old link for its fresh copy, or null when the
+// tab has moved to another page. An address the page does not list, such as an upgraded size, takes the fresh token of
+// the same file. Also updates the panel's own list, so later actions use the fresh links too.
+async function freshLinkMap() {
+	if (typeof state.tabId !== "number") return null;
+	const tab = await chrome.tabs.get(state.tabId).catch(() => null);
+	if (!tab || tab.url !== state.pageUrl) return null;
+	const res = await sendTo(state.tabId, { type: "DA_FRESH_LINKS" });
+	if (!res?.ok || !Array.isArray(res.urls)) return null;
+	const exact = new Map();
+	const tokenOfFile = new Map();
+	for (const url of res.urls) {
+		exact.set(naming.withoutQuery(url), url);
+		const file = fileKeyOf(url);
+		const query = url.indexOf("?");
+		if (file && query > 0 && !tokenOfFile.has(file)) tokenOfFile.set(file, url.slice(query));
+	}
+	const fresh = (url) => {
+		const hit = exact.get(naming.withoutQuery(url));
+		if (hit) return hit;
+		const query = tokenOfFile.get(fileKeyOf(url));
+		return query && url.includes("?") ? naming.withoutQuery(url) + query : url;
+	};
+	state.scannedAt = Date.now();
+	applyFreshLinks(fresh);
+	return fresh;
+}
+
+function applyFreshLinks(fresh) {
+	if (!state.data) return;
+	let changed = false;
+	for (const { img } of allImages()) {
+		const url = fresh(img.url);
+		if (url === img.url) continue;
+		if (state.selected.delete(img.url)) state.selected.add(url);
+		img.url = url;
+		changed = true;
+	}
+	for (const holder of [state.data.page, ...state.data.assets]) {
+		if (holder?.downloadUrl) holder.downloadUrl = fresh(holder.downloadUrl);
+	}
+	if (changed) renderList();
 }
 
 async function startZip(items) {
@@ -847,6 +931,85 @@ function finishJob(st) {
 	if (st.failed) showNotice(`${st.failed} image(s) could not be added to the ZIP: ${st.firstError}`, "warn", retry);
 }
 
+let diagReport = "";
+
+// "Download not working?": runs the checks in lib/diagnostics.js and says what to do about each problem.
+// When that is not enough, the report goes by email or to the store's Support tab: most people do not use GitHub.
+async function openDiagnostics() {
+	const dialog = $("#diagDialog");
+	$("#diagList").replaceChildren();
+	$("#diagStatus").textContent = "";
+	$("#diagIntro").textContent = "Checking the extension, the save location and this page…";
+	$("#diagHelp").classList.add("hidden");
+	$("#btnDiagCopy").disabled = true;
+	diagReport = "";
+	if (!dialog.open) dialog.showModal();
+	const images = allImages();
+	const page = {
+		tabId: state.tabId,
+		pageUrl: state.pageUrl,
+		scannedAt: state.scannedAt,
+		imageCount: images.length,
+		sampleUrl: pickBest()[0]?.img.url || images[0]?.img.url || "",
+	};
+	const checks = await diagnostics.run(page);
+	diagReport = diagnostics.report(checks, page);
+	for (const check of checks) {
+		const item = el("li", check.status);
+		const title = el("b");
+		title.textContent = `${check.label} · ${diagnostics.STATUS_LABEL[check.status] || check.status}`;
+		const detail = el("span");
+		detail.textContent = check.detail;
+		item.append(title, detail);
+		$("#diagList").appendChild(item);
+	}
+	const problems = checks.filter((c) => c.status === "err" || c.status === "warn").length;
+	$("#diagIntro").textContent = problems
+		? `Found ${problems} thing(s) to fix. Each line says what to do.`
+		: "No problems found. If downloads still fail, send us the report below.";
+	$("#linkDiagEmail").href = diagnostics.emailUrl(diagReport);
+	$("#diagHelp").classList.remove("hidden");
+	$("#btnDiagCopy").disabled = false;
+}
+
+async function copyDiagReport(message) {
+	const ok = await copyText(diagReport);
+	$("#diagStatus").textContent = ok ? message : "Could not copy the report. Select the lines above and copy them instead.";
+}
+
+function initDiagnostics() {
+	const email = diagnostics.SUPPORT_EMAIL;
+	$("#btnDiag").addEventListener("click", openDiagnostics);
+	$("#btnDiagClose").addEventListener("click", () => $("#diagDialog").close());
+	// The link opens the email app with the report filled in. The copy is for when no email app is set up.
+	$("#linkDiagEmail").addEventListener("click", () =>
+		copyDiagReport(`Your email app should open with the report. If it does not, write to ${email} and paste the report: it is copied.`),
+	);
+	$("#linkDiagStore").addEventListener("click", () =>
+		copyDiagReport("Report copied. On the Support tab, choose to report a problem or ask a question, and paste it into your message."),
+	);
+	$("#btnDiagCopy").addEventListener("click", () =>
+		copyDiagReport(`Report copied. Paste it into an email to ${email}, or on the Chrome Web Store Support tab.`),
+	);
+	$("#btnDiagReset").addEventListener("click", async () => {
+		await diagnostics.resetDownloadSettings();
+		state.batchId = null;
+		clearTimeout(state.pollTimer);
+		setProgress("");
+		await openDiagnostics();
+		$("#diagStatus").textContent = "Download settings were reset. The next download asks where to save.";
+	});
+}
+
+// Reopening the panel during a download of separate files picks its progress back up.
+async function resumeActiveBatch() {
+	const active = await sendBg({ type: "DA_ACTIVE_BATCH" });
+	if (!active?.batchId || state.batchId) return;
+	state.batchId = active.batchId;
+	state.batchOptions = null;
+	pollBatch();
+}
+
 async function resumeActiveJob() {
 	const active = await sendBg({ type: "OS_ACTIVE" });
 	if (active?.jobId && !state.jobId) attachJob(active.jobId);
@@ -857,19 +1020,54 @@ async function pollBatch() {
 	if (!state.batchId) return;
 	const st = await sendBg({ type: "DA_BATCH_STATUS", batchId: state.batchId });
 	if (!st) {
+		state.batchId = null;
 		setProgress("");
+		showNotice("Lost track of the download because the extension restarted. Open chrome://downloads to see what was saved.", "warn");
 		return;
 	}
-	const verb = st.finished ? "done" : "downloading";
-	setProgress(
-		`${verb}: ${st.done + st.failed}/${st.total}${st.failed ? ` · ${st.failed} failed` : ""}${!st.finished && st.current ? ` · ${st.current}` : ""}`,
-	);
+	setProgress(batchProgressText(st));
 	if (!st.finished) {
 		state.pollTimer = setTimeout(pollBatch, 500);
-	} else {
-		if (st.failed && st.errors?.length) showNotice(`Download error: ${st.errors[0].error}`, "warn");
-		state.batchId = null;
+		return;
 	}
+	state.batchId = null;
+	finishBatch(st);
+}
+
+function batchProgressText(st) {
+	const settled = st.done + st.failed + (st.cancelled || 0);
+	const failed = st.failed ? ` · ${st.failed} failed` : "";
+	const cancelled = st.cancelled ? ` · ${st.cancelled} cancelled` : "";
+	if (st.finished) return `done: ${settled}/${st.total}${failed}${cancelled}`;
+	const detail = st.current ? ` · ${st.current}` : st.pending ? ` · waiting for Chrome to finish ${st.pending} file(s)` : "";
+	return `downloading: ${settled}/${st.total}${failed}${cancelled}${detail}`;
+}
+
+// Expired links are fixed once without asking. Otherwise the notice offers the fix that matches the failure:
+// fresh links, another save location, or simply trying again.
+async function finishBatch(st) {
+	if (!st.failed) return;
+	const errors = st.errors || [];
+	const failedItems = errors.map((e) => e.item).filter(Boolean);
+	if (!state.batchOptions?.fresh && errors.some((e) => e.kind === "link")) {
+		showNotice("Some links had expired. Getting fresh links and trying again…");
+		const fresh = await freshLinkMap();
+		const retry = fresh ? failedItems.map((item) => ({ ...item, url: fresh(item.url) })) : [];
+		if (retry.some((item, i) => item.url !== failedItems[i].url)) {
+			showNotice("");
+			startBatch(retry, "Retrying with fresh links", { separateFiles: true, fresh: true });
+			return;
+		}
+	}
+	const first = errors[0]?.error || "Unknown error.";
+	const text = st.failed === st.total ? `Download failed. ${first}` : `${st.failed} of ${st.total} image(s) failed. ${first}`;
+	let action = null;
+	if (errors.some((e) => e.kind === "link")) action = rescanAction;
+	else if (errors.some((e) => e.kind === "folder")) action = changeLocationAction;
+	else if (failedItems.length) {
+		action = { label: "Retry failed", run: () => startBatch(failedItems, "Retry failed", { separateFiles: true }) };
+	}
+	showNotice(text, "err", action);
 }
 
 async function copyText(text) {
@@ -959,10 +1157,11 @@ async function scan(deep, userInitiated) {
 		const res = await sendTo(tabId, msg);
 		if (requestId !== scanRequestId) return;
 		if (!res?.ok) {
-			showNotice(`Could not scan this page: ${(res?.error) || "unknown error"}`, "err");
+			showNotice(`Could not scan this page: ${res?.error || "unknown error"}`, "err");
 			return;
 		}
 		state.data = res;
+		state.scannedAt = Date.now();
 		state.sizes = {};
 		state.probe = null;
 		state.renderLimit = 40;
@@ -991,7 +1190,7 @@ async function scan(deep, userInitiated) {
 		loadSizes();
 	} catch (error) {
 		if (requestId === scanRequestId) {
-			showNotice(`Could not scan this page: ${(error?.message) || error}`, "err");
+			showNotice(`Could not scan this page: ${error?.message || error}`, "err");
 			setProgress("");
 		}
 	} finally {
@@ -1088,7 +1287,7 @@ async function scanRange() {
 	const res = await sendTo(state.tabId, { type: "DA_PROFILE_SCAN", artist, from, to, maxPages: 120 });
 	$("#btnRangeScan").disabled = false;
 	if (!res?.ok) {
-		setRangeStatus(`Scan failed: ${(res?.error) || "unknown error"}`, "warn");
+		setRangeStatus(`Scan failed: ${res?.error || "unknown error"}`, "warn");
 		return;
 	}
 	state.range = { items: res.items, busy: false };
@@ -1159,7 +1358,11 @@ function showRangeResults(res, from, to) {
 	state.sizes = {};
 	state.renderLimit = 40;
 	state.selected = new Set();
-	assets.forEach((a) => { a.images.forEach((img) => { state.selected.add(img.url); }); });
+	assets.forEach((a) => {
+		a.images.forEach((img) => {
+			state.selected.add(img.url);
+		});
+	});
 	$("#pageMeta").textContent = `${page.artist} \u2014 published ${from} \u2192 ${to}`;
 	renderSummary();
 	renderList();
@@ -1233,14 +1436,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 	if (msg && msg.type === "DA_PROFILE_PROGRESS") {
 		setRangeStatus(`Scanning page ${msg.page}… ${msg.found} match(es) so far`);
 	}
-	if (
-		msg &&
-		msg.type === "DA_SCAN_PROGRESS" &&
-		sender.tab &&
-		sender.tab.id === state.tabId &&
-		msg.scanId === scanRequestId &&
-		msg.data?.ok
-	) {
+	if (msg && msg.type === "DA_SCAN_PROGRESS" && sender.tab && sender.tab.id === state.tabId && msg.scanId === scanRequestId && msg.data?.ok) {
 		state.data = msg.data;
 		state.selected = new Set();
 		allImages().forEach(({ img }) => {
@@ -1269,10 +1465,12 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 	bindUi();
 	initSettings();
 	initSaveChoice();
+	initDiagnostics();
 	const currentWindow = await chrome.windows.getCurrent();
 	state.windowId = currentWindow.id;
 	await applyPrefs();
 	resumeActiveJob();
+	resumeActiveBatch();
 	const tab = await getTargetTab();
 	if (!tab) {
 		$("#pageMeta").textContent = "No active page found";
@@ -1366,6 +1564,6 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
 		}
 	} catch (error) {
 		$("#pageMeta").textContent = "Could not read the active tab";
-		showNotice(`Could not open the active tab: ${(error?.message) || error}`, "err");
+		showNotice(`Could not open the active tab: ${error?.message || error}`, "err");
 	}
 });

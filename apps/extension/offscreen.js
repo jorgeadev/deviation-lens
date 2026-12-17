@@ -26,7 +26,7 @@ async function fetchImage(url, signal) {
 				await sleep(RETRY_DELAY_MS);
 				continue;
 			}
-			throw new Error(`HTTP ${response.status}`);
+			throw new Error(globalThis.DeviationLens.downloadErrors.describeHttp(response.status).message);
 		}
 		// Sign-in and error pages can answer an image URL with a 200 status.
 		if (/^text\/html/i.test(response.headers.get("content-type") || "")) throw new Error("The server returned a web page instead of an image");
