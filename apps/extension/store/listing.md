@@ -26,9 +26,11 @@ Productivity
 
 Confirm the page is publicly accessible after the GitHub Pages deployment before submitting.
 
-## Support URL
+## Support
 
-https://github.com/jorgeadev/deviation-lens/issues
+- Turn on the **Support** tab for the item in the Developer Dashboard, so users without GitHub can ask questions and report problems there. The extension's "Ask on the Chrome Web Store" button opens it: `https://chromewebstore.google.com/detail/deviation-lens/gkcejfnaghdbhhggjndkhpnfajnfpigc/support`
+- Support email (shown on the listing, and used by "Email the report"): `deviationlens@gmail.com`
+- Support URL, for developers: https://github.com/jorgeadev/deviation-lens/issues
 
 ## Privacy practices form
 
@@ -52,7 +54,7 @@ Select **No, I am not using remote code**. The extension executes JavaScript and
 
 ### Data use disclosure and certification
 
-Disclose the page content and active-tab URL that the extension processes. Select the matching dashboard categories for website content and browsing activity. Local processing still requires disclosure. The scanner reads the current page URL, headings, image URLs, dimensions, and related page details to create the results requested through the extension interface. These results are processed locally and are not sent to a developer-operated service. Preferences are stored in Chrome extension storage. A custom folder handle is stored in the browser's local database. If the user turns on "Remember saved images and skip them," which is off by default, the addresses of saved images and the time they were saved are kept in a separate local database, which the user can clear. They are not sent to a developer-operated service. While separate-file downloads are in progress, their image addresses and file names are kept in session storage until they finish. The optional download check reads Chrome's recent downloads started by the extension, locally, and its copyable report leaves out image addresses.
+Disclose the page content and active-tab URL that the extension processes. Select the matching dashboard categories for website content and browsing activity. Local processing still requires disclosure. The scanner reads the current page URL, headings, image URLs, dimensions, and related page details to create the results requested through the extension interface. These results are processed locally and are not sent to a developer-operated service. Preferences are stored in Chrome extension storage. A custom folder handle is stored in the browser's local database. If the user turns on "Remember saved images and skip them," which is off by default, the addresses of saved images and the time they were saved are kept in a separate local database, which the user can clear. They are not sent to a developer-operated service. While separate-file downloads are in progress, their image addresses and file names are kept in session storage until they finish. The optional download check reads Chrome's recent downloads started by the extension, locally, and its copyable report leaves out image addresses. The report reaches the developer only if the user chooses "Email the report" and sends the email from their own email app, which shares their email address and the message with the developer. Disclose this as user-initiated personal communication if the dashboard asks.
 
 When the extension checks an image's file size or downloads an image, the browser sends a request to that image's source host. Some source requests include the browser's existing credentials so the source can provide resources available to the signed-in user. If the dashboard has an authentication-information category, disclose this use. The extension does not read or store cookie values, and it does not send credentials to a developer-operated service. If the dashboard has a separate category for locally stored folder access or other user data, disclose the custom folder handle there.
 

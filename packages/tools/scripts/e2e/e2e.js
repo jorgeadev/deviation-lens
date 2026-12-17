@@ -670,6 +670,17 @@ const jobFinished = (popup, jobId) =>
 		const checkReport = await popup.evaluate(() => diagReport);
 		assert.match(checkReport, /\[Problem\] Save location/, "the report lists the problem");
 		assert.doesNotMatch(checkReport, /token=|wixmp/i, "the report leaves out image links");
+		const help = await popup.evaluate(() => ({
+			visible: !document.querySelector("#diagHelp").classList.contains("hidden"),
+			email: document.querySelector("#linkDiagEmail").href,
+			store: document.querySelector("#linkDiagStore").href,
+		}));
+		assert.equal(help.visible, true, "the ways to send the report appear after the check");
+		assert.match(help.email, /^mailto:deviationlens@gmail\.com\?subject=/, "Email the report writes to the support address");
+		const emailBody = new URL(help.email).searchParams.get("body") || "";
+		assert.match(emailBody, /\[Problem\] Save location/, "the email contains the report");
+		assert.doesNotMatch(help.email, /token|wixmp/i, "the email leaves out image links");
+		assert.match(help.store, /chromewebstore\.google\.com\/detail\/deviation-lens\/[a-z]+\/support$/, "the store link opens the Support tab");
 		await click(popup, "#btnDiagReset");
 		await waitFor(async () => /were reset/.test(await text(popup, "#diagStatus")), 30000, "reset");
 		assert.equal(await saveMode(), undefined, "reset forgets the save location");

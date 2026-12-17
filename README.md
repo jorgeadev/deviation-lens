@@ -56,7 +56,10 @@ If a download fails, the side panel says why and offers a fix. When nothing seem
 
 1. Click **Download not working?** at the bottom of the side panel. The check tests the extension, the save location, recent downloads, the connection to the page, and whether the image server still answers. Each problem comes with what to do.
 2. If the save location is the problem, or you are not sure, choose **Reset download settings**. The next download asks where to save again. Other settings and the saved-image history stay.
-3. If downloads still fail, choose **Copy report** and paste it into a [bug report](https://github.com/jorgeadev/deviation-lens/issues/new?template=bug_report.yml). The report has no image links or account details.
+3. If downloads still fail, send the report from the same dialog. The report has no image links or account details.
+   - **Email the report** opens your email app with a message to [deviationlens@gmail.com](mailto:deviationlens@gmail.com) and the report filled in. Add a sentence about what happened and send it.
+   - **Ask on the Chrome Web Store** copies the report and opens the [Support tab](https://chromewebstore.google.com/detail/deviation-lens/gkcejfnaghdbhhggjndkhpnfajnfpigc/support) of the store page. Paste it into your message.
+   - Developers can open a [bug report on GitHub](https://github.com/jorgeadev/deviation-lens/issues/new?template=bug_report.yml) instead.
 
 Common causes:
 
@@ -129,7 +132,7 @@ Versions are plain `major.minor.patch` numbers, because the Chrome manifest only
 
 Contributions are welcome. Read the [contribution guide](CONTRIBUTING.md) before opening a pull request. Please also follow the [code of conduct](CODE_OF_CONDUCT.md).
 
-- [Report a bug or request a feature](https://github.com/jorgeadev/deviation-lens/issues)
+- [Report a bug or request a feature](https://github.com/jorgeadev/deviation-lens/issues), or email [deviationlens@gmail.com](mailto:deviationlens@gmail.com) if you do not use GitHub
 - [Report a security issue](SECURITY.md)
 - [Get support](SUPPORT.md)
 

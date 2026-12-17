@@ -75,10 +75,19 @@
     <ul id="diagList" class="diagList"></ul>
     <p id="diagStatus" class="diagStatus" role="status"></p>
     <div class="diagActions">
-      <button type="button" id="btnDiagCopy" class="btn" disabled>Copy report</button>
       <button type="button" id="btnDiagReset" class="btn">Reset download settings</button>
       <button type="button" id="btnDiagClose" class="btn ghost">Close</button>
     </div>
+    <section id="diagHelp" class="diagHelp hidden" aria-labelledby="diagHelpTitle">
+      <h3 id="diagHelpTitle">Still not working? Send us the report</h3>
+      <p>The report has no image links or account details.</p>
+      <div class="diagActions">
+        <a id="linkDiagEmail" class="btn primary" href="mailto:deviationlens@gmail.com">Email the report</a>
+        <a id="linkDiagStore" class="btn" href="https://chromewebstore.google.com/detail/deviation-lens/gkcejfnaghdbhhggjndkhpnfajnfpigc/support" target="_blank" rel="noopener noreferrer">Ask on the Chrome Web Store</a>
+        <button type="button" id="btnDiagCopy" class="btn ghost" disabled>Copy report</button>
+      </div>
+      <p class="diagDev">Developer? <a id="linkDiagGithub" href="https://github.com/jorgeadev/deviation-lens/issues/new?template=bug_report.yml" target="_blank" rel="noopener noreferrer">Report it on GitHub</a>.</p>
+    </section>
   </dialog>
   <script src="lib/naming.js"></script>
   <script src="lib/history.js"></script>

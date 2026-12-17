@@ -157,10 +157,19 @@
     <div class="saverRow">
       <button type="button" id="btnRunCheck" class="btn">Run download check</button>
       <button type="button" id="btnResetDownloads" class="btn ghost">Reset download settings</button>
-      <button type="button" id="btnCopyCheck" class="btn ghost hidden">Copy report</button>
     </div>
     <ul id="checkList" class="diagList"></ul>
     <div id="checkStatus" class="saverStatus" role="status"></div>
+    <div id="checkHelp" class="diagHelp hidden">
+      <div class="settingTitle">Still not working? Send us the report</div>
+      <div class="settingDescription">Email it to deviationlens@gmail.com, or ask on the Support tab of the Chrome Web Store page. The report has no image links or account details. For a specific page, run the check from “Download not working?” in the side panel instead.</div>
+      <div class="saverRow">
+        <a id="linkCheckEmail" class="btn primary" href="mailto:deviationlens@gmail.com">Email the report</a>
+        <a id="linkCheckStore" class="btn" href="https://chromewebstore.google.com/detail/deviation-lens/gkcejfnaghdbhhggjndkhpnfajnfpigc/support" target="_blank" rel="noopener noreferrer">Ask on the Chrome Web Store</a>
+        <button type="button" id="btnCopyCheck" class="btn ghost">Copy report</button>
+      </div>
+      <div class="settingDescription diagDev">Developer? <a href="https://github.com/jorgeadev/deviation-lens/issues/new?template=bug_report.yml" target="_blank" rel="noopener noreferrer">Report it on GitHub</a>.</div>
+    </div>
 
     <h2 class="settingHeading">About</h2>
     <div class="settingField">

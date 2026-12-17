@@ -276,24 +276,35 @@ async function runCheck() {
 			}),
 		);
 		const problems = checks.filter((c) => c.status === "err" || c.status === "warn").length;
-		$("#checkStatus").textContent = problems
-			? `Found ${problems} thing(s) to fix. For checks of a specific page, use “Download not working?” in the panel.`
-			: "No problems found here. For checks of a specific page, use “Download not working?” in the panel.";
-		$("#btnCopyCheck").classList.remove("hidden");
+		$("#checkStatus").textContent = problems ? `Found ${problems} thing(s) to fix. Each line says what to do.` : "No problems found here.";
+		$("#linkCheckEmail").href = diagnostics.emailUrl(checkReport);
+		$("#checkHelp").classList.remove("hidden");
 	} finally {
 		$("#btnRunCheck").disabled = false;
 	}
 }
 
 $("#btnRunCheck").addEventListener("click", runCheck);
-$("#btnCopyCheck").addEventListener("click", async () => {
+async function copyCheckReport(message) {
 	try {
 		await navigator.clipboard.writeText(checkReport);
-		$("#checkStatus").textContent = "Report copied. It has no image links or account details.";
+		$("#checkStatus").textContent = message;
 	} catch (_e) {
-		$("#checkStatus").textContent = "Could not access the clipboard.";
+		$("#checkStatus").textContent = "Could not copy the report. Select the lines above and copy them instead.";
 	}
-});
+}
+
+$("#btnCopyCheck").addEventListener("click", () =>
+	copyCheckReport(`Report copied. Paste it into an email to ${diagnostics.SUPPORT_EMAIL}, or on the Chrome Web Store Support tab.`),
+);
+$("#linkCheckEmail").addEventListener("click", () =>
+	copyCheckReport(
+		`Your email app should open with the report. If it does not, write to ${diagnostics.SUPPORT_EMAIL} and paste the report: it is copied.`,
+	),
+);
+$("#linkCheckStore").addEventListener("click", () =>
+	copyCheckReport("Report copied. On the Support tab, choose to report a problem or ask a question, and paste it into your message."),
+);
 $("#btnResetDownloads").addEventListener("click", async () => {
 	await diagnostics.resetDownloadSettings();
 	await refresh();

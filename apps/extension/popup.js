@@ -931,15 +931,16 @@ function finishJob(st) {
 	if (st.failed) showNotice(`${st.failed} image(s) could not be added to the ZIP: ${st.firstError}`, "warn", retry);
 }
 
-const ISSUES_URL = "https://github.com/jorgeadev/deviation-lens/issues/new?template=bug_report.yml";
 let diagReport = "";
 
 // "Download not working?": runs the checks in lib/diagnostics.js and says what to do about each problem.
+// When that is not enough, the report goes by email or to the store's Support tab: most people do not use GitHub.
 async function openDiagnostics() {
 	const dialog = $("#diagDialog");
 	$("#diagList").replaceChildren();
 	$("#diagStatus").textContent = "";
 	$("#diagIntro").textContent = "Checking the extension, the save location and this page…";
+	$("#diagHelp").classList.add("hidden");
 	$("#btnDiagCopy").disabled = true;
 	diagReport = "";
 	if (!dialog.open) dialog.showModal();
@@ -965,27 +966,31 @@ async function openDiagnostics() {
 	const problems = checks.filter((c) => c.status === "err" || c.status === "warn").length;
 	$("#diagIntro").textContent = problems
 		? `Found ${problems} thing(s) to fix. Each line says what to do.`
-		: "No problems found. If downloads still fail, copy the report and add it to a bug report.";
+		: "No problems found. If downloads still fail, send us the report below.";
+	$("#linkDiagEmail").href = diagnostics.emailUrl(diagReport);
+	$("#diagHelp").classList.remove("hidden");
 	$("#btnDiagCopy").disabled = false;
 }
 
+async function copyDiagReport(message) {
+	const ok = await copyText(diagReport);
+	$("#diagStatus").textContent = ok ? message : "Could not copy the report. Select the lines above and copy them instead.";
+}
+
 function initDiagnostics() {
+	const email = diagnostics.SUPPORT_EMAIL;
 	$("#btnDiag").addEventListener("click", openDiagnostics);
 	$("#btnDiagClose").addEventListener("click", () => $("#diagDialog").close());
-	$("#btnDiagCopy").addEventListener("click", async () => {
-		const ok = await copyText(diagReport);
-		const status = $("#diagStatus");
-		if (!ok) {
-			status.textContent = "Could not access the clipboard.";
-			return;
-		}
-		const link = el("a");
-		link.href = ISSUES_URL;
-		link.target = "_blank";
-		link.rel = "noopener noreferrer";
-		link.textContent = "open a bug report";
-		status.replaceChildren("Report copied. It has no image links or account details. Paste it when you ", link, ".");
-	});
+	// The link opens the email app with the report filled in. The copy is for when no email app is set up.
+	$("#linkDiagEmail").addEventListener("click", () =>
+		copyDiagReport(`Your email app should open with the report. If it does not, write to ${email} and paste the report: it is copied.`),
+	);
+	$("#linkDiagStore").addEventListener("click", () =>
+		copyDiagReport("Report copied. On the Support tab, choose to report a problem or ask a question, and paste it into your message."),
+	);
+	$("#btnDiagCopy").addEventListener("click", () =>
+		copyDiagReport(`Report copied. Paste it into an email to ${email}, or on the Chrome Web Store Support tab.`),
+	);
 	$("#btnDiagReset").addEventListener("click", async () => {
 		await diagnostics.resetDownloadSettings();
 		state.batchId = null;

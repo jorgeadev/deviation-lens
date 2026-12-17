@@ -852,3 +852,32 @@ body {
 .diagStatus a {
 	color: var(--blue);
 }
+
+.diagHelp {
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px solid var(--line);
+}
+
+.saveChoice .diagHelp h3 {
+	margin: 0 0 4px;
+	font-size: 13px;
+}
+
+.diagHelp a.btn {
+	text-align: center;
+	text-decoration: none;
+}
+
+.saveChoice .diagDev {
+	margin-top: 10px;
+	font-size: 11px;
+}
+
+.diagDev a {
+	color: var(--blue);
+}
+
+.diagHelp .diagDev {
+	margin-top: 8px;
+}

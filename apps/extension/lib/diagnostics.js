@@ -3,6 +3,18 @@
 (() => {
 	const STATUS_LABEL = { ok: "OK", warn: "Warning", err: "Problem", info: "Info" };
 
+	// Where people who do not use GitHub can get help: email, or the Support tab of the store listing.
+	const SUPPORT_EMAIL = "deviationlens@gmail.com";
+	const STORE_SUPPORT_URL = "https://chromewebstore.google.com/detail/deviation-lens/gkcejfnaghdbhhggjndkhpnfajnfpigc/support";
+	const ISSUES_URL = "https://github.com/jorgeadev/deviation-lens/issues/new?template=bug_report.yml";
+
+	// Email apps cut long mailto links, so the report is trimmed well below the usual limits.
+	function emailUrl(reportText) {
+		const subject = `Deviation Lens ${chrome.runtime.getManifest().version}: download problem`;
+		const body = `What happened (for example: I pressed Download best and nothing was saved):\n\n\n---\n${String(reportText || "").slice(0, 1500)}`;
+		return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+	}
+
 	function withTimeout(promise, ms, fallback) {
 		return Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(fallback), ms))]);
 	}
@@ -175,5 +187,14 @@
 	}
 
 	globalThis.DeviationLens = globalThis.DeviationLens || {};
-	globalThis.DeviationLens.diagnostics = { run, report, resetDownloadSettings, STATUS_LABEL };
+	globalThis.DeviationLens.diagnostics = {
+		run,
+		report,
+		resetDownloadSettings,
+		emailUrl,
+		STATUS_LABEL,
+		SUPPORT_EMAIL,
+		STORE_SUPPORT_URL,
+		ISSUES_URL,
+	};
 })();
