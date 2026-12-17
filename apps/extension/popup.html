@@ -54,6 +54,7 @@
         <div id="progress" class="progress hidden"></div>
         <button type="button" id="btnCancelJob" class="btn ghost hidden">Cancel</button>
       </div>
+      <button type="button" id="btnDiag" class="linkBtn">Download not working?</button>
     </footer>
   </div>
 
@@ -68,9 +69,22 @@
     <p id="saveChoiceError" class="saveChoiceError hidden" role="alert"></p>
     <button type="button" id="btnChoiceCancel" class="btn ghost saveChoiceCancel">Cancel this download</button>
   </dialog>
+  <dialog id="diagDialog" class="saveChoice diagDialog" aria-labelledby="diagTitle">
+    <h2 id="diagTitle">Download check</h2>
+    <p id="diagIntro">Checking the extension, the save location and this page…</p>
+    <ul id="diagList" class="diagList"></ul>
+    <p id="diagStatus" class="diagStatus" role="status"></p>
+    <div class="diagActions">
+      <button type="button" id="btnDiagCopy" class="btn" disabled>Copy report</button>
+      <button type="button" id="btnDiagReset" class="btn">Reset download settings</button>
+      <button type="button" id="btnDiagClose" class="btn ghost">Close</button>
+    </div>
+  </dialog>
   <script src="lib/naming.js"></script>
   <script src="lib/history.js"></script>
   <script src="lib/folder.js"></script>
+  <script src="lib/download-errors.js"></script>
+  <script src="lib/diagnostics.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

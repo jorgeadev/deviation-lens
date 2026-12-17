@@ -1,5 +1,5 @@
 const $ = (s) => document.querySelector(s);
-const { naming, history: savedHistory, folder } = globalThis.DeviationLens;
+const { naming, history: savedHistory, folder, diagnostics } = globalThis.DeviationLens;
 
 const state = {
 	tabId: null,
@@ -931,6 +931,71 @@ function finishJob(st) {
 	if (st.failed) showNotice(`${st.failed} image(s) could not be added to the ZIP: ${st.firstError}`, "warn", retry);
 }
 
+const ISSUES_URL = "https://github.com/jorgeadev/deviation-lens/issues/new?template=bug_report.yml";
+let diagReport = "";
+
+// "Download not working?": runs the checks in lib/diagnostics.js and says what to do about each problem.
+async function openDiagnostics() {
+	const dialog = $("#diagDialog");
+	$("#diagList").replaceChildren();
+	$("#diagStatus").textContent = "";
+	$("#diagIntro").textContent = "Checking the extension, the save location and this page…";
+	$("#btnDiagCopy").disabled = true;
+	diagReport = "";
+	if (!dialog.open) dialog.showModal();
+	const images = allImages();
+	const page = {
+		tabId: state.tabId,
+		pageUrl: state.pageUrl,
+		scannedAt: state.scannedAt,
+		imageCount: images.length,
+		sampleUrl: pickBest()[0]?.img.url || images[0]?.img.url || "",
+	};
+	const checks = await diagnostics.run(page);
+	diagReport = diagnostics.report(checks, page);
+	for (const check of checks) {
+		const item = el("li", check.status);
+		const title = el("b");
+		title.textContent = `${check.label} · ${diagnostics.STATUS_LABEL[check.status] || check.status}`;
+		const detail = el("span");
+		detail.textContent = check.detail;
+		item.append(title, detail);
+		$("#diagList").appendChild(item);
+	}
+	const problems = checks.filter((c) => c.status === "err" || c.status === "warn").length;
+	$("#diagIntro").textContent = problems
+		? `Found ${problems} thing(s) to fix. Each line says what to do.`
+		: "No problems found. If downloads still fail, copy the report and add it to a bug report.";
+	$("#btnDiagCopy").disabled = false;
+}
+
+function initDiagnostics() {
+	$("#btnDiag").addEventListener("click", openDiagnostics);
+	$("#btnDiagClose").addEventListener("click", () => $("#diagDialog").close());
+	$("#btnDiagCopy").addEventListener("click", async () => {
+		const ok = await copyText(diagReport);
+		const status = $("#diagStatus");
+		if (!ok) {
+			status.textContent = "Could not access the clipboard.";
+			return;
+		}
+		const link = el("a");
+		link.href = ISSUES_URL;
+		link.target = "_blank";
+		link.rel = "noopener noreferrer";
+		link.textContent = "open a bug report";
+		status.replaceChildren("Report copied. It has no image links or account details. Paste it when you ", link, ".");
+	});
+	$("#btnDiagReset").addEventListener("click", async () => {
+		await diagnostics.resetDownloadSettings();
+		state.batchId = null;
+		clearTimeout(state.pollTimer);
+		setProgress("");
+		await openDiagnostics();
+		$("#diagStatus").textContent = "Download settings were reset. The next download asks where to save.";
+	});
+}
+
 // Reopening the panel during a download of separate files picks its progress back up.
 async function resumeActiveBatch() {
 	const active = await sendBg({ type: "DA_ACTIVE_BATCH" });
@@ -1395,6 +1460,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 	bindUi();
 	initSettings();
 	initSaveChoice();
+	initDiagnostics();
 	const currentWindow = await chrome.windows.getCurrent();
 	state.windowId = currentWindow.id;
 	await applyPrefs();

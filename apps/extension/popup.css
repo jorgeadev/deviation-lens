@@ -764,3 +764,91 @@ body {
 	display: block;
 	margin: 12px auto 0;
 }
+
+.linkBtn {
+	display: block;
+	margin: 6px auto 0;
+	padding: 2px 4px;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font-size: 11px;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.linkBtn:hover,
+.linkBtn:focus-visible {
+	color: var(--text);
+}
+
+.diagDialog {
+	width: min(380px, calc(100vw - 24px));
+}
+
+.diagList {
+	margin: 10px 0 0;
+	padding: 0;
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.diagList li {
+	padding: 6px 8px 6px 10px;
+	border: 1px solid var(--line);
+	border-left: 3px solid var(--line);
+	border-radius: 6px;
+	font-size: 12px;
+	line-height: 1.4;
+}
+
+.diagList li b {
+	display: block;
+	font-size: 12px;
+}
+
+.diagList li span {
+	color: var(--muted);
+}
+
+.diagList li.ok {
+	border-left-color: var(--green);
+}
+
+.diagList li.warn {
+	border-left-color: var(--amber);
+}
+
+.diagList li.err {
+	border-left-color: var(--red);
+}
+
+.diagList li.info {
+	border-left-color: var(--blue);
+}
+
+.diagStatus:empty {
+	display: none;
+}
+
+.saveChoice .diagStatus {
+	margin-top: 10px;
+	color: var(--text);
+}
+
+.diagActions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}
+
+.diagActions .btn {
+	flex: 1 1 auto;
+}
+
+.diagStatus a {
+	color: var(--blue);
+}

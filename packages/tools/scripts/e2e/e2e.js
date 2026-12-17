@@ -653,6 +653,36 @@ const jobFinished = (popup, jobId) =>
 		assert.equal(await saveMode(), "default", "the new choice is stored");
 		log("PASS deleted custom folder: explained, and the location can be changed from the panel");
 
+		// ---- The download check finds the same problem, and Reset returns download settings to a new install's.
+		await popup.evaluate(async () => {
+			const root = await navigator.storage.getDirectory();
+			const gone = await root.getDirectoryHandle("gone-again", { create: true });
+			await globalThis.DeviationLens.folder.setFolderHandle(gone);
+			await root.removeEntry("gone-again");
+			await chrome.storage.local.set({ saveMode: "custom", folderName: "gone-again" });
+		});
+		await click(popup, "#btnDiag");
+		await waitFor(() => popup.evaluate(() => !document.querySelector("#btnDiagCopy").disabled), 30000, "download check");
+		const checkText = await text(popup, "#diagList");
+		assert.match(checkText, /Save location · Problem.*moved or deleted/, "the check finds the deleted folder");
+		for (const line of [/Extension background · OK/, /Page connection · OK/, /Image server · OK/])
+			assert.match(checkText, line, `the check reports ${line.source}`);
+		const checkReport = await popup.evaluate(() => diagReport);
+		assert.match(checkReport, /\[Problem\] Save location/, "the report lists the problem");
+		assert.doesNotMatch(checkReport, /token=|wixmp/i, "the report leaves out image links");
+		await click(popup, "#btnDiagReset");
+		await waitFor(async () => /were reset/.test(await text(popup, "#diagStatus")), 30000, "reset");
+		assert.equal(await saveMode(), undefined, "reset forgets the save location");
+		assert.equal(
+			await popup.evaluate(() => globalThis.DeviationLens.folder.getFolderHandle().then((h) => !!h)),
+			false,
+			"reset forgets the folder",
+		);
+		assert.match(await text(popup, "#diagList"), /Save location · OK.*Not chosen yet/, "the check runs again after the reset");
+		await click(popup, "#btnDiagClose");
+		await setPrefs(popup, { saveMode: "default" });
+		log("PASS download check and reset");
+
 		// ---- Choosing a folder at the first download writes there. The picker is replaced, as a test cannot operate it.
 		await popup.evaluate(() => {
 			window.showDirectoryPicker = () => navigator.storage.getDirectory();
